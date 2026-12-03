@@ -1,0 +1,91 @@
+"""DROID's constants and action convention, as used by the real station.
+
+Sources (same as the reference toolkit in ``validation/polymetis_reference``):
+
+- ``droid-dataset/droid/config/panda/franka_hardware.yaml`` (gains, limits)
+- ``droid/robot_env.py`` (reset pose)
+- ``droid/robot_ik/robot_ik_solver.py`` and ``droid/franka/robot.py``
+  (the 0.2 rad action scale and max-|v| normalization)
+
+The law itself lives in `franky`; this module only says which numbers to give
+it and how to turn a policy action into an absolute joint target.
+"""
+
+from __future__ import annotations
+
+import math
+from typing import Optional, Tuple
+
+import numpy as np
+
+DOF = 7
+ACTION_SIZE = 8  # 7 normalized joint velocities + 1 gripper position
+CONTROL_HZ = 15.0
+CONTROL_PERIOD_S = 1.0 / CONTROL_HZ
+
+#: DROID scales a normalized velocity by this to get a per-tick joint delta (rad).
+ACTION_SCALE = 0.2
+
+KQ = np.array([40.0, 30.0, 50.0, 25.0, 35.0, 25.0, 10.0])
+KQD = np.array([4.0, 6.0, 5.0, 5.0, 3.0, 2.0, 1.0])
+KX = np.diag([400.0, 400.0, 400.0, 15.0, 15.0, 15.0])
+KXD = np.diag([37.0, 37.0, 37.0, 2.0, 2.0, 2.0])
+
+TORQUE_LIMITS = np.array([86.0] * 4 + [11.5] * 3)
+JOINT_LIMITS = np.array(
+    [
+        [-2.8973, 2.8973],
+        [-1.7628, 1.7628],
+        [-2.8973, 2.8973],
+        [-3.0718, -0.0698],
+        [-2.8973, 2.8973],
+        [-0.0175, 3.7525],
+        [-2.8973, 2.8973],
+    ]
+)
+JOINT_VEL_LIMITS = np.array([2.075] * 4 + [2.51] * 3)
+
+#: DROID's reset pose: (0, -pi/5, 0, -4pi/5, 0, 3pi/5, 0).
+RESET_JOINTS = np.array([0.0, -math.pi / 5.0, 0.0, -4.0 * math.pi / 5.0, 0.0, 3.0 * math.pi / 5.0, 0.0])
+
+#: DROID's collision behaviour: 40 Nm / 40 N on every joint and axis.
+COLLISION_TORQUE = (40.0,) * DOF
+COLLISION_FORCE = (40.0,) * 6
+
+
+def parse_action(action: object) -> Tuple[Optional[Tuple[float, ...]], Optional[str]]:
+    """Parse one step action; ``(None, None)`` is hold and ``(None, problem)`` is invalid."""
+    if action is None:
+        return None, None
+    if not isinstance(action, (list, tuple)):
+        return None, "action must be a list of numbers"
+    if len(action) != ACTION_SIZE:
+        return None, f"action must have {ACTION_SIZE} values, got {len(action)}"
+    values: list[float] = []
+    for value in action:
+        if isinstance(value, bool) or not isinstance(value, (int, float)):
+            return None, "action values must be numbers"
+        if not math.isfinite(value):
+            return None, "action values must be finite"
+        values.append(float(value))
+    return tuple(values), None
+
+
+def normalize_velocity(v: np.ndarray) -> np.ndarray:
+    """DROID's normalization: the largest absolute component never exceeds 1."""
+    v = np.asarray(v, dtype=np.float64)
+    return v / np.maximum(np.max(np.abs(v)), 1.0)
+
+
+def target_from_action(q_measured: np.ndarray, values: Tuple[float, ...]) -> np.ndarray:
+    """Absolute joint target for one DROID action: ``q + 0.2 * normalize(v)``."""
+    q = np.asarray(q_measured, dtype=np.float64)
+    return q + ACTION_SCALE * normalize_velocity(np.asarray(values[:DOF], dtype=np.float64))
+
+
+def within_limits(q: np.ndarray, margin_rad: float) -> bool:
+    """True when every joint is at least ``margin_rad`` inside its limit."""
+    q = np.asarray(q, dtype=np.float64)
+    if q.shape != (DOF,):
+        return False
+    return bool(np.all(q >= JOINT_LIMITS[:, 0] + margin_rad) and np.all(q <= JOINT_LIMITS[:, 1] - margin_rad))

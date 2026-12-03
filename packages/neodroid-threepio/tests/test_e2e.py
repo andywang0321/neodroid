@@ -57,9 +57,10 @@ class TestMockStation(unittest.TestCase):
     def tearDown(self) -> None:
         self.process.terminate()
         try:
-            self.process.wait(timeout=5)
+            self.process.communicate(timeout=5)
         except subprocess.TimeoutExpired:  # pragma: no cover
             self.process.kill()
+            self.process.communicate()
 
     def test_reset_and_twenty_steps(self) -> None:
         with threepio.Robot(host="127.0.0.1", port=self.port, rate=15.0) as robot:

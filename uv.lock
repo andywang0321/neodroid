@@ -548,6 +548,10 @@ version = "0.1.0"
 source = { editable = "packages/neodroid-artoo" }
 dependencies = [
     { name = "neodroid-protocol" },
+    { name = "numpy", version = "2.0.2", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.10'" },
+    { name = "numpy", version = "2.2.6", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version == '3.10.*'" },
+    { name = "numpy", version = "2.4.6", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version == '3.11.*'" },
+    { name = "numpy", version = "2.5.5", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.12'" },
     { name = "websockets", version = "15.0.1", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.10'" },
     { name = "websockets", version = "16.1.1", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version == '3.10.*'" },
     { name = "websockets", version = "17.4", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.11'" },
@@ -556,6 +560,7 @@ dependencies = [
 [package.metadata]
 requires-dist = [
     { name = "neodroid-protocol", editable = "packages/neodroid-protocol" },
+    { name = "numpy", specifier = ">=1.24" },
     { name = "websockets", specifier = ">=12" },
 ]
 

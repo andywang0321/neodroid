@@ -18,8 +18,12 @@ try:
     import artoo  # noqa: F401
     import threepio
 
-    HAS_PACKAGES = hasattr(threepio, "Robot")
+    Robot = getattr(threepio, "Robot", None)
+    SessionBusy = getattr(threepio, "SessionBusy", None)
+    HAS_PACKAGES = Robot is not None
 except ImportError:  # pragma: no cover - only while M0 is in flight
+    Robot = None
+    SessionBusy = None
     HAS_PACKAGES = False
 
 
@@ -59,7 +63,7 @@ class TestEndToEnd(unittest.TestCase):
             self.process.kill()
 
     def test_reset_and_twenty_steps(self) -> None:
-        with threepio.Robot(host="127.0.0.1", port=self.port, rate=15.0) as robot:
+        with Robot(host="127.0.0.1", port=self.port, rate=15.0) as robot:
             obs = robot.reset()
             self.assertEqual(obs["neodroid/tick"], 0)
             self.assertIn("observation/joint_position", obs)
@@ -74,7 +78,7 @@ class TestEndToEnd(unittest.TestCase):
             self.assertTrue(spec["tick_jitter_ms"] >= 0.0)
 
     def test_reset_restarts_the_tick_counter(self) -> None:
-        with threepio.Robot(host="127.0.0.1", port=self.port, rate=15.0) as robot:
+        with Robot(host="127.0.0.1", port=self.port, rate=15.0) as robot:
             robot.reset()
             for _ in range(3):
                 robot.step([0.0] * 8)
@@ -82,8 +86,8 @@ class TestEndToEnd(unittest.TestCase):
             self.assertEqual(obs["neodroid/tick"], 0)
 
     def test_second_client_is_rejected(self) -> None:
-        with threepio.Robot(host="127.0.0.1", port=self.port, rate=15.0), self.assertRaises(threepio.SessionBusy):
-            threepio.Robot(host="127.0.0.1", port=self.port, rate=15.0)
+        with Robot(host="127.0.0.1", port=self.port, rate=15.0), self.assertRaises(SessionBusy):
+            Robot(host="127.0.0.1", port=self.port, rate=15.0)
 
 
 if __name__ == "__main__":

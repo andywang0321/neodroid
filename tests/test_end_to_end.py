@@ -13,13 +13,14 @@ import subprocess
 import sys
 import time
 import unittest
+from typing import Any
 
 try:
     import artoo  # noqa: F401
     import threepio
 
-    Robot = getattr(threepio, "Robot", None)
-    SessionBusy = getattr(threepio, "SessionBusy", None)
+    Robot: Any = getattr(threepio, "Robot", None)
+    SessionBusy: Any = getattr(threepio, "SessionBusy", None)
     HAS_PACKAGES = Robot is not None
 except ImportError:  # pragma: no cover - only while M0 is in flight
     Robot = None

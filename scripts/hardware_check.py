@@ -105,21 +105,24 @@ def _hold(arm: ArmPort, seconds: float) -> dict[str, Any]:
 
 
 def _step(arm: ArmPort, step_rad: float) -> dict[str, Any]:
-    """Move joint 1 by `step_rad`, hold, return, and measure the residual."""
+    """Move joint 1 by `step_rad`, hold, return, and measure travel and residual."""
     q0 = _read(arm).q.copy()
     target = q0.copy()
     target[0] = np.clip(target[0] + step_rad, droid.JOINT_LIMITS[0, 0], droid.JOINT_LIMITS[0, 1])
+    q_after_step = q0.copy()
     for tick in range(int(2.0 * RATE_HZ)):
         goal = target if tick < RATE_HZ else q0
         fault = _fault(arm.set_target(goal), "step target")
         if fault is not None:
             raise RuntimeError(fault.message)
-        _read(arm)
+        state = _read(arm)
+        if tick == RATE_HZ - 1:
+            q_after_step = state.q.copy()
         _pace(time.monotonic())
     q_end = _read(arm).q
     return {
         "step_rad": float(step_rad),
-        "travel_rad": float(q_end[0] - q0[0]),
+        "travel_rad": float(q_after_step[0] - q0[0]),
         "residual_rad": float(np.max(np.abs(q_end - q0))),
     }
 
@@ -150,10 +153,17 @@ def _camera(camera: CameraPort, label: str) -> dict[str, Any]:
     }
 
 
-def _cameras(wrist_serial: int, exterior_serial: int) -> dict[str, Any]:
-    from artoo.cameras.zed import ZedCamera
-
+def _cameras(wrist_serial: int, exterior_serial: int, fake: bool) -> dict[str, Any]:
     out: dict[str, Any] = {}
+    if fake:
+        from artoo.cameras.fake import FakeCamera
+
+        out["wrist"] = _camera(FakeCamera(320, 180), "wrist")
+        out["exterior"] = _camera(FakeCamera(320, 180), "exterior")
+        return out
+    if wrist_serial > 0 or exterior_serial > 0:
+        from artoo.cameras.zed import ZedCamera
+
     if wrist_serial > 0:
         out["wrist"] = _camera(ZedCamera(wrist_serial, 320, 180), "wrist")
     if exterior_serial > 0:
@@ -161,10 +171,15 @@ def _cameras(wrist_serial: int, exterior_serial: int) -> dict[str, Any]:
     return out
 
 
-def _check_arm(ip: str, hold_s: float, step_rad: float) -> dict[str, Any]:
-    from artoo.hardware.franky_arm import FrankyArm
+def _check_arm(ip: str, hold_s: float, step_rad: float, fake: bool) -> dict[str, Any]:
+    if fake:
+        from artoo.hardware.fake_arm import FakeArm
 
-    arm = FrankyArm(ip)
+        arm: ArmPort = FakeArm()
+    else:
+        from artoo.hardware.franky_arm import FrankyArm
+
+        arm = FrankyArm(ip)
     try:
         _fault(arm.connect(), "connect")
         _fault(arm.recover(), "recover")
@@ -189,26 +204,29 @@ def main(argv: Optional[list[str]] = None) -> int:
     parser.add_argument("--hold-seconds", type=float, default=5.0)
     parser.add_argument("--step-rad", type=float, default=0.02)
     parser.add_argument("--yes", action="store_true", help="skip the safety confirmation")
+    parser.add_argument("--fake", action="store_true", help="use the deterministic fakes instead of hardware")
     args = parser.parse_args(argv)
 
     if not args.yes:
         print("E-stop in hand, workspace clear, FCI active, no other client.")
         if input("Type YES to move the arm: ").strip() != "YES":
             return _report(False, error="operator did not confirm")
-    if args.wrist_serial == 0 or args.exterior_serial == 0:
+    if not args.fake and (args.wrist_serial == 0 or args.exterior_serial == 0):
         print("WARNING: a camera serial is 0; that stream is skipped", file=sys.stderr)
 
     try:
-        arm = _check_arm(args.ip, args.hold_seconds, args.step_rad)
-        cameras = _cameras(args.wrist_serial, args.exterior_serial)
+        arm = _check_arm(args.ip, args.hold_seconds, args.step_rad, args.fake)
+        cameras = _cameras(args.wrist_serial, args.exterior_serial, args.fake)
     except RuntimeError as exc:
         return _report(False, error=str(exc))
 
     hold, step = arm["hold"], arm["step"]
+    step_rad = args.step_rad
     checks = {
         "reset": arm["reset_distance_rad"] <= RESET_TOLERANCE_RAD,
         "hold_sag": hold["sag_rad"] <= HOLD_SAG_TOLERANCE_RAD,
         "hold_rate": abs(hold["rate_hz"] - RATE_HZ) <= 0.2,
+        "step_travel": abs(step["travel_rad"] - step_rad) <= STEP_TOLERANCE_RAD,
         "step_residual": step["residual_rad"] <= STEP_TOLERANCE_RAD,
         "cameras": all(
             cam["shape"] == [180, 320, 3] and cam["dtype"] == "uint8" and cam["fresh_frames"] >= 10

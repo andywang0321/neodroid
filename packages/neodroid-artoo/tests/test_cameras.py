@@ -249,11 +249,12 @@ class TestZedCameraFaults(_ZedTestCase):
         self.assertEqual(fault.kind, "camera")
         self.assertIn("pyzed", fault.message)
 
-    def test_open_failure_is_a_camera_fault(self) -> None:
+    def test_open_failure_is_a_camera_fault_and_closes_the_sdk_camera(self) -> None:
         self.sdk.open_error = "ERROR"
         fault = self.camera().open()
         self.assertIsInstance(fault, HardwareFault)
         self.assertEqual((fault.kind, "open" in fault.message), ("camera", True))
+        self.assertTrue(self.sdk.devices[-1].closed)
 
     def test_grab_failure_while_waiting_for_the_first_frame_is_a_fault(self) -> None:
         self.sdk.grab_fail_after = 0

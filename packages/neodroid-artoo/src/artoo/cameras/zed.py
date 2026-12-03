@@ -23,6 +23,13 @@ JOIN_TIMEOUT_S = 2.0
 CAPTURE_THREAD_NAME = "zed-capture"
 
 
+def _suppress_close(camera: Any) -> None:
+    """Close a partially opened SDK camera; a failing close is not an error."""
+    if camera is not None:
+        with contextlib.suppress(Exception):
+            camera.close()
+
+
 def bilinear_resize(image: np.ndarray, width: int, height: int) -> np.ndarray:
     """Resize an ``(h, w, 3)`` uint8 image to exactly ``(height, width, 3)``.
 
@@ -84,13 +91,16 @@ class ZedCamera:
             import pyzed.sl as sl
         except ImportError:
             return HardwareFault(kind="camera", message="the ZED SDK (pyzed) is not installed")
+        camera = None
         try:
             init = self._init_parameters(sl)
             camera = sl.Camera()
             status = camera.open(init)
         except Exception as exc:  # SDK failures are expected values, not crashes
+            _suppress_close(camera)
             return HardwareFault(kind="camera", message=f"ZED open failed: {exc}")
         if status != sl.ERROR_CODE.SUCCESS:
+            _suppress_close(camera)
             return HardwareFault(kind="camera", message=f"ZED open failed with status {status}")
         self._camera = camera
         self._mat = sl.Mat()
@@ -143,12 +153,15 @@ class ZedCamera:
         self._thread.start()
 
     def _capture_loop(self) -> None:
+        camera = self._camera
+        if camera is None:
+            return
         while not self._stop.is_set():
             try:
-                if self._camera.grab() != self._success_code:
+                if camera.grab() != self._success_code:
                     self._record_fault("ZED grab failed")
                     return
-                self._camera.retrieve_image(self._mat, self._left_view)
+                camera.retrieve_image(self._mat, self._left_view)
                 bgra = np.array(self._mat.get_data(), dtype=np.uint8, copy=True)
             except Exception as exc:  # SDK failures are expected values, not crashes
                 self._record_fault(f"ZED capture failed: {exc}")

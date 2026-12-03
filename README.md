@@ -1,0 +1,57 @@
+# neodroid
+
+A server/client control package that runs DROID-trained policies on a Franka
+Panda station, replacing the deprecated Polymetis controller with `franky`.
+
+- **`artoo`** — the station server. Runs on the robot PC (`bb8`), owns the
+  hardware, and speaks the wire protocol. M0 ships a **mock station**; the
+  real Franka station lands in M1.
+- **`threepio`** — the client. Ultra-light (numpy + a WebSocket client). The
+  user-facing surface is `Robot.reset()` / `Robot.step(action)`.
+- **`neodroid-protocol`** — the frozen wire contract (stdlib only).
+
+The design record lives in [`../design/01-architecture.md`](../design/01-architecture.md).
+The A/B evidence plan lives in [`../validation/`](../validation/).
+
+**Status.** M0: mock-station vertical slice. No hardware, no cameras, no
+recording.
+
+## Quickstart
+
+```bash
+uv sync --group dev
+./scripts/check.sh
+
+# terminal 1: mock station
+uv run artoo-mock --port 9090
+
+# terminal 2: client
+uv run python - <<'PY'
+from threepio import Robot
+with Robot(host="127.0.0.1", rate=15.0) as robot:
+    obs = robot.reset()
+    for _ in range(20):
+        obs = robot.step([0.0] * 8)
+    print(obs["observation/joint_position"].shape, robot.control_rate)
+PY
+```
+
+## Layout
+
+| path | contents |
+|---|---|
+| `docs/contract.md` | the frozen wire contract (transport, messages, manifest, errors) |
+| `docs/m0.md` | M0 scope, work packages, acceptance |
+| `packages/neodroid-protocol` | `neodroid_protocol`: types, codec, manifest |
+| `packages/neodroid-artoo` | `artoo`: mock station |
+| `packages/neodroid-threepio` | `threepio`: client |
+| `tests/` | cross-package architecture tests |
+| `scripts/check.sh` | the proving command |
+
+## Conventions
+
+The code follows `agentic-toolkit/agentic-programming-principles.md`:
+small files and functions, typed boundaries, pure modules where possible,
+expected failures as values, and tests as the specification. The architecture
+tests in `tests/test_architecture.py` enforce the file/function budgets and
+the package import boundaries.

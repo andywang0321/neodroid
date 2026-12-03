@@ -1,0 +1,34 @@
+[project]
+name = "neodroid"
+version = "0.1.0"
+description = "A server/client control package that runs DROID policies on a Franka Panda station."
+readme = "README.md"
+requires-python = ">=3.9"
+dependencies = []
+
+[tool.uv.workspace]
+members = ["packages/*"]
+
+[dependency-groups]
+dev = ["ruff", "mypy"]
+
+[tool.ruff]
+line-length = 120
+target-version = "py39"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B", "SIM"]
+ignore = ["UP006", "UP007", "UP035", "UP045"]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/*" = ["B011"]
+
+[tool.mypy]
+python_version = "3.10"
+mypy_path = [
+    "packages/neodroid-protocol/src",
+    "packages/neodroid-artoo/src",
+    "packages/neodroid-threepio/src",
+]
+warn_unused_ignores = true
+ignore_missing_imports = true

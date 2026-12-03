@@ -1,0 +1,127 @@
+"""request/response assembly: reset, step, observations (contract §4, §11)."""
+
+from __future__ import annotations
+
+import unittest
+
+import numpy as np
+from threepio.robot import Robot
+
+from . import support
+
+
+def make_robot(transport: support.ScriptedTransport, **options: object) -> Robot:
+    return support.make_robot(transport, **options)
+
+
+def reset_script(**fields: object) -> list[str | bytes]:
+    return [support.welcome_message(), *support.observation_script(0, tick=0, **fields)]
+
+
+class TestReset(unittest.TestCase):
+    def test_reset_assembles_the_reset_observation(self) -> None:
+        transport = support.ScriptedTransport(reset_script(dt_ns=0))
+        with make_robot(transport) as robot:
+            obs = robot.reset()
+        self.assertEqual(transport.sent_messages[1], {"type": "reset", "seq": 0})
+        self.assertEqual(obs["neodroid/tick"], 0)
+        self.assertEqual(obs["neodroid/request_seq"], 0)
+        self.assertEqual(obs["neodroid/dt_ns"], 0)
+        self.assertEqual(obs["neodroid/prev_action_seq"], -1)
+        self.assertEqual(obs["neodroid/prev_action_t_apply_ns"], -1)
+
+    def test_observation_values_have_the_manifest_dtype_and_shape(self) -> None:
+        transport = support.ScriptedTransport(reset_script())
+        with make_robot(transport) as robot:
+            obs = robot.reset()
+        joints = obs["observation/joint_position"]
+        self.assertIsInstance(joints, np.ndarray)
+        self.assertEqual(joints.shape, (7,))
+        self.assertEqual(joints.dtype, np.float32)
+        np.testing.assert_allclose(joints, support.default_values()["observation/joint_position"])
+        self.assertEqual(obs["observation/gripper_position"].shape, (1,))
+        self.assertEqual(obs["observation/joint_velocity"].shape, (7,))
+
+    def test_images_are_uint8_hwc_arrays(self) -> None:
+        transport = support.ScriptedTransport(reset_script())
+        with make_robot(transport) as robot:
+            obs = robot.reset()
+        for key in ("observation/wrist_image_left", "observation/exterior_image_1_left"):
+            image = obs[key]
+            self.assertIsInstance(image, np.ndarray)
+            self.assertEqual(image.shape, (support.CAMERA_HEIGHT, support.CAMERA_WIDTH, 3))
+            self.assertEqual(image.dtype, np.uint8)
+            self.assertTrue((image == 7).all())
+
+    def test_diagnostics_are_python_ints(self) -> None:
+        transport = support.ScriptedTransport(reset_script())
+        with make_robot(transport) as robot:
+            obs = robot.reset()
+        for key in support.NEXT_OBS_KEYS:
+            self.assertIs(type(obs[key]), int, key)
+        self.assertEqual(obs["neodroid/t_capture_ns"], 123456789)
+
+
+class TestStep(unittest.TestCase):
+    def test_step_sends_the_action_and_returns_the_next_observation(self) -> None:
+        script = [support.welcome_message(), *support.observation_script(0, tick=0)]
+        script += support.observation_script(1, tick=1)
+        transport = support.ScriptedTransport(script)
+        with make_robot(transport) as robot:
+            robot.reset()
+            obs = robot.step([0.1] * 8)
+        message = transport.sent_messages[2]
+        self.assertEqual(message["type"], "step")
+        self.assertEqual(message["seq"], 1)
+        self.assertEqual(message["action"], [0.1] * 8)
+        self.assertEqual(obs["neodroid/tick"], 1)
+        self.assertEqual(obs["neodroid/request_seq"], 1)
+        self.assertEqual(obs["neodroid/prev_action_seq"], 1)
+        self.assertEqual(obs["neodroid/prev_action_t_apply_ns"], 123450000)
+
+    def test_step_accepts_a_plain_list_of_eight_floats(self) -> None:
+        script = [support.welcome_message(), *support.observation_script(0, tick=0)]
+        script += support.observation_script(1, tick=1)
+        transport = support.ScriptedTransport(script)
+        with make_robot(transport) as robot:
+            robot.reset()
+            robot.step([0.0] * 8)
+        self.assertEqual(transport.sent_messages[2]["action"], [0.0] * 8)
+
+    def test_step_none_sends_a_null_action(self) -> None:
+        script = [support.welcome_message(), *support.observation_script(0, tick=0)]
+        script += support.observation_script(1, tick=1, prev_action=None)
+        transport = support.ScriptedTransport(script)
+        with make_robot(transport) as robot:
+            robot.reset()
+            obs = robot.step(None)
+        message = transport.sent_messages[2]
+        self.assertIn("action", message)
+        self.assertIsNone(message["action"])
+        self.assertEqual(obs["neodroid/prev_action_seq"], -1)
+
+    def test_step_accepts_the_named_dict(self) -> None:
+        script = [support.welcome_message(), *support.observation_script(0, tick=0)]
+        script += support.observation_script(1, tick=1)
+        transport = support.ScriptedTransport(script)
+        with make_robot(transport) as robot:
+            robot.reset()
+            robot.step({"arm.joint_velocity": [0.0] * 7, "gripper.position": 0.5})
+        self.assertEqual(transport.sent_messages[2]["action"], [0.0] * 7 + [0.5])
+
+    def test_twenty_steps_increment_ticks(self) -> None:
+        script = [support.welcome_message(), *support.observation_script(0, tick=0)]
+        for tick in range(1, 21):
+            script += support.observation_script(tick, tick=tick)
+        transport = support.ScriptedTransport(script)
+        with make_robot(transport) as robot:
+            ticks = [robot.reset()["neodroid/tick"]]
+            for _ in range(20):
+                ticks.append(robot.step([0.0] * 8)["neodroid/tick"])
+        self.assertEqual(ticks, list(range(21)))
+        step_seqs = [message["seq"] for message in transport.sent_messages if message["type"] == "step"]
+        self.assertEqual(step_seqs, list(range(1, 21)))
+
+
+if __name__ == "__main__":
+    unittest.main()

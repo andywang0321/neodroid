@@ -1,10 +1,12 @@
 """neodroid wire protocol (stdlib only).
 
-Exports the frozen types now; the codec and manifest helpers are added by the
-protocol work package (``codec.py`` and ``manifest.py``, see
-``docs/contract.md`` §10).
+Frozen types (``types``), the JSON and binary codec (``codec``) and the
+manifest helpers (``manifest``) form the shared wire contract; see
+``docs/contract.md`` §10.
 """
 
+from .codec import decode_frame, dumps, encode_frame, loads  # noqa: F401
+from .manifest import manifest_from_dict, manifest_to_dict, validate_manifest  # noqa: F401
 from .types import (  # noqa: F401
     API_VERSION,
     DEFAULT_ACTION_TIMEOUT_S,

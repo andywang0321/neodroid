@@ -51,8 +51,11 @@ Header size is `24 + key_len` bytes. The payload length is implied by
 
 ## 3. Client → server messages
 
-Every request carries `"seq"`: an integer starting at `0` and incremented by
-exactly one per request (`reset` and `step` both count).
+`reset`, `step`, and `spec` carry `"seq"`: an integer in `0..2**64-1`.
+`hello` and `close` carry no `seq`. The station echoes the request's `seq`
+as `request_seq`; M0 does not enforce that the client increments it by one.
+A `step` before the session's first `reset` is a `protocol` error (the
+request has no tick sequence to belong to).
 
 ### `hello` (must be the first message)
 
@@ -65,7 +68,9 @@ exactly one per request (`reset` and `step` both count).
 
 `rate_hz` is the requested control rate. The station may clamp it and reports
 the effective rate in the manifest. `config.image_width`/`image_height` are
-the requested stream resolution; the station may clamp them.
+the requested stream resolution; the station may clamp them. In M0 the mock
+station reports its configured values and does not negotiate; runtime clamping
+lands with the hardware station in M1.
 
 ### `reset`
 
@@ -166,7 +171,12 @@ replace an observation.
 ```
 
 The server sends `error` and then closes the connection. A client must treat
-`recoverable: false` as terminal.
+`recoverable: false` as terminal. The WebSocket close code is a normal `1000`;
+the error code is in the message, not in the close frame.
+
+A non-finite number in a JSON message is rejected by the codec and reported as
+`protocol`, not `invalid_action`, because it cannot reach the action parser.
+The client rejects non-finite actions locally before sending them.
 
 ### `closed`
 
@@ -257,10 +267,13 @@ The station owns the cadence.
 - If no request arrives within `action_timeout_s` (default `2.0`) of the last
   observation, the station sends `error` with code `action_timeout` and
   closes.
-- `achieved_rate_hz` in `spec_response` is `(n_ticks) / wall_time` since
-  `reset`.
-- `tick_jitter_ms` is the standard deviation of the observed tick periods,
-  in milliseconds, over the session.
+- All `spec_response` counters are measured since the most recent `reset`.
+- `achieved_rate_hz` is `n_ticks / wall_time` since `reset`; it is `0.0`
+  before the first step.
+- `tick_jitter_ms` is the population standard deviation of consecutive
+  observation-capture intervals, in milliseconds, since `reset` (the
+  reset-to-first-tick interval is included); it is `0.0` with fewer than two
+  intervals.
 
 ---
 
@@ -271,7 +284,7 @@ The station owns the cadence.
 | `api_version` | client protocol major version mismatch | false |
 | `session_busy` | another client owns the station | false |
 | `protocol` | malformed message, wrong order, unknown type | false |
-| `invalid_action` | wrong length, non-finite value | false |
+| `invalid_action` | action is not a list of 8 numbers (wrong length or type) | false |
 | `action_timeout` | no request within the hard timeout | false |
 | `internal` | station bug | false |
 | `closed` | station is shutting down | false |

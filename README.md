@@ -16,6 +16,19 @@ The A/B evidence plan lives in [`../validation/`](../validation/).
 **Status.** M0: mock-station vertical slice. No hardware, no cameras, no
 recording.
 
+## Install
+
+| you are | run | get |
+|---|---|---|
+| writing a policy | `uv add neodroid-threepio` (or `pip install neodroid-threepio`) | `threepio` + numpy + a WebSocket client; **no** station, `websockets`, `torch`, or `franky` |
+| running a station | use the `artoo` container image (M1); `neodroid-artoo` is not published to PyPI | the station with its pinned hardware stack |
+| developing this repo | `uv sync --group dev` | all workspace members + dev tools |
+
+Do **not** `uv add neodroid`: that name on PyPI is an unrelated project
+(SINTEF's NeoDroid). The repo root is a virtual workspace and is not
+installable. See [`docs/packaging.md`](docs/packaging.md) for the policy and
+release checklist.
+
 ## Quickstart
 
 ```bash

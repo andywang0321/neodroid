@@ -3,7 +3,7 @@ name = "neodroid-artoo"
 version = "0.1.0"
 description = "The neodroid station server (M0: mock station, no hardware)."
 requires-python = ">=3.9"
-dependencies = ["neodroid-protocol", "numpy>=1.24", "websockets>=12"]
+dependencies = ["neodroid-protocol~=0.1.0", "numpy>=1.24", "websockets>=12"]
 
 [project.scripts]
 artoo-mock = "artoo.mock:main"

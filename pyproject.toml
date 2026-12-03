@@ -1,13 +1,10 @@
-[project]
-name = "neodroid"
-version = "0.1.0"
-description = "A server/client control package that runs DROID policies on a Franka Panda station."
-readme = "README.md"
-requires-python = ">=3.9"
-dependencies = []
-
+# This is a virtual workspace root: the distributable packages are in packages/.
 [tool.uv.workspace]
 members = ["packages/*"]
+
+[tool.uv]
+# The workspace root is not a package: only the members are distributable.
+package = false
 
 [dependency-groups]
 dev = ["ruff", "mypy"]

@@ -49,6 +49,12 @@ uv pip install "franky-control==2.1.0" \
 uv pip list | grep franky        # must end in +libfranka.0.9.2
 ```
 
+The exact artifact used for verification on the dev machine was
+`franky_control-2.1.0+libfranka.0.9.2-cp312-cp312-manylinux_2_34_x86_64.whl`
+(sha256 `3127b16027c42c63d61527bbbed57757f5bd5395ac5625ac930fe555cbdc4583`).
+Its shipped stubs contain every franky attribute and constructor the arm
+backend calls.
+
 `franky-control` is deliberately **not** a project dependency: its correct
 wheel depends on the robot's server version, so it is installed into the uv
 venv after `uv sync`. Because of that, run the station and the checks with the

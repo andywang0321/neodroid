@@ -116,6 +116,11 @@ Then use `/dev/robotiq` everywhere:
 .venv/bin/python scripts/gripper_check.py --yes --com-port /dev/robotiq --device-id 9
 ```
 
+The `/dev/serial/by-id/...` and `/dev/serial/by-path/...` links are equally
+valid and stable; they are symlinks to the same `/dev/ttyUSB*` inode, so they
+do **not** bypass the serial permission checks. The `dialout` group (or a udev
+`MODE`/`GROUP` rule) is still what grants access.
+
 and put `com_port = "/dev/robotiq"` in `[gripper]`. The `dialout` group
 membership persists across reboots; after `usermod` it applies to new login
 sessions (or `newgrp dialout` in the current one). The udev rule keeps the path

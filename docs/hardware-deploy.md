@@ -154,7 +154,7 @@ Client (same machine, or a laptop on the lab network):
 uv add neodroid-threepio            # once published; until then, from the repo
 from threepio import Robot
 
-with Robot(host="bb8", port=50051, rate=15.0) as robot:
+with Robot(host="bb8", port=50051, rate=15.0, timeout=30.0) as robot:
     obs = robot.reset()
     obs = robot.step([0.0] * 8)      # 7 joint velocities + gripper, all zero
     print(obs.keys())
@@ -176,7 +176,8 @@ The observation dict has the same keys as the M0 mock: `observation/joint_positi
 | camera not found / `HardwareFault: camera` | serial wrong, udev, or camera busy | `ZED_Explorer --all`, verify the serials in `artoo.toml`, no other ZED consumer |
 | `pyzed` import error | SDK installed for another Python | rerun `uv run python /usr/local/zed/get_python_api.py` |
 | station refuses to start with a config problem | invalid TOML | the CLI prints every problem; fix `artoo.toml` |
-| client disconnects during the first reset | the reset move blocks longer than the client timeout | raise `Robot(..., timeout=30)`; the station's ping timeout is 60 s by design |
+| client disconnects during the first reset | the reset move blocks longer than the client timeout | `Robot(..., timeout=30)`; the station's ping timeout is 60 s by design |
+| reset is very slow | `robot.reset_relative_dynamics` too small | it is an absolute fraction (the robot dynamics layer is pinned to 1.0); raise it toward 0.25 in `artoo.toml` |
 | port already in use | stale station | `pkill -f 'uv run artoo'` (never run two stations) |
 
 Only one client and one FCI owner at a time. Do not run Polymetis and the

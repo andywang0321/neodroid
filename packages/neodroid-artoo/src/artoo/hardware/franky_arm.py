@@ -79,6 +79,10 @@ class FrankyArm:
             robot = franky.Robot(self._ip)
         except _franky_errors(franky) as exc:
             return _fault("connect", exc)
+        # franky multiplies the robot factor with each motion's factor. Pin the
+        # robot layer to 1.0 so the station's reset factor is the absolute
+        # fraction it claims to be (the default 0.05 would make it 20x slower).
+        robot.relative_dynamics_factor = 1.0
         self._robot = robot
         return None
 

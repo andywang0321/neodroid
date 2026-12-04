@@ -81,6 +81,7 @@ class _Robot:
     def __init__(self, fci_hostname: str, **kwargs: object) -> None:
         self.fci_hostname = fci_hostname
         self.active: str | None = None
+        self.relative_dynamics_factor = 0.05
         self.preempted = False
         self.stop_calls = 0
         self.collision: tuple | None = None
@@ -165,6 +166,10 @@ class TestFrankyMotionTypes(unittest.TestCase):
         robot = arm._robot  # the real backend owns it; tests may inspect it
         assert isinstance(robot, _Robot)
         return robot
+
+    def test_connect_pins_the_robot_dynamics_factor(self) -> None:
+        arm = self._arm()
+        self.assertEqual(self._robot(arm).relative_dynamics_factor, 1.0)
 
     def test_move_to_while_impedance_runs_is_a_command_fault(self) -> None:
         arm = self._arm()

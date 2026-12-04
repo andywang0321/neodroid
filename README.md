@@ -17,8 +17,9 @@ current runbooks in
 
 **Status.** M1 complete: real Franka Panda station through `franky` with two
 ZED RGB8 streams, validated on `bb8` (reset, 15 Hz hold/step, timing telemetry,
-clean shutdown, unchanged client). M2 is in progress: the small-amplitude replay
-A/B is measured and the large-amplitude M2B round is prepared
+clean shutdown, unchanged client). M2 is complete: the M2B target-tracking
+replay passes (smooth clean; step with one documented target-saturation tick),
+with velocity replay kept as a stress test and torque parity unmeasured
 ([`docs/m2.md`](docs/m2.md)). M3 tooling is implemented: the real Robotiq 2F-85
 gripper backend is in `artoo`, and the neodroid-side π0.5-DROID runner is the
 standalone [`m3_policy`](../m3_policy/README.md) scratch project

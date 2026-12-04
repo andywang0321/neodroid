@@ -131,6 +131,7 @@ def main(argv: Optional[list[str]] = None) -> int:
         config_path = args.config
         port = loaded.config.server.port
 
+    print(f"artoo smoke: starting the station from {config_path}", file=sys.stderr)
     process = subprocess.Popen(
         [sys.executable, "-m", "artoo.cli", "--config", str(config_path)],
         stdout=subprocess.PIPE,
@@ -139,6 +140,7 @@ def main(argv: Optional[list[str]] = None) -> int:
     )
     try:
         _wait_for_port(port, process)
+        print(f"artoo smoke: station listening on {port}; running client checks", file=sys.stderr)
         time.sleep(SETTLE_S)
         result = _check(port)
     except Exception as exc:  # expected failures are reported, not traced

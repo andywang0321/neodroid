@@ -44,7 +44,7 @@ wheel to the robot's **server version** (Desk → system version, then
 
 ```bash
 cd ~/neodroid
-uv pip install "franky-control==2.1.0" \
+uv pip install "franky-control==2.1.0+libfranka.0.9.2" \
   --extra-index-url "https://timschneider42.github.io/franky/whl/by-robot-server-version/5/"
 uv pip list | grep franky        # must end in +libfranka.0.9.2
 ```

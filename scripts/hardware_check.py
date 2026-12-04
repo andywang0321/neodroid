@@ -179,16 +179,20 @@ def _check_arm(ip: str, hold_s: float, step_rad: float, fake: bool) -> dict[str,
     else:
         from artoo.hardware.franky_arm import FrankyArm
 
+        print(f"artoo check: connecting to {ip}", file=sys.stderr)
         arm = FrankyArm(ip)
     try:
         _fault(arm.connect(), "connect")
+        print("artoo check: connected; recovering and resetting to the DROID pose", file=sys.stderr)
         _fault(arm.recover(), "recover")
         _fault(arm.set_collision_behavior(_collision()), "collision behaviour")
         _fault(arm.move_to(droid.RESET_JOINTS, 0.1), "reset")
         state = _read(arm)
         reset_distance = float(np.max(np.abs(state.q - droid.RESET_JOINTS)))
         _fault(arm.start_impedance(_gains()), "start impedance")
+        print(f"artoo check: holding {hold_s:g} s at 15 Hz", file=sys.stderr)
         hold = _hold(arm, hold_s)
+        print(f"artoo check: stepping joint 1 by {step_rad:g} rad", file=sys.stderr)
         step = _step(arm, step_rad)
         _fault(arm.stop_impedance(), "stop impedance")
     finally:
@@ -216,6 +220,7 @@ def main(argv: Optional[list[str]] = None) -> int:
 
     try:
         arm = _check_arm(args.ip, args.hold_seconds, args.step_rad, args.fake)
+        print("artoo check: opening cameras", file=sys.stderr)
         cameras = _cameras(args.wrist_serial, args.exterior_serial, args.fake)
     except RuntimeError as exc:
         return _report(False, error=str(exc))

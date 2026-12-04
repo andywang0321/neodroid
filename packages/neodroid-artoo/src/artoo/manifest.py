@@ -1,7 +1,9 @@
-"""Build the contract §5 manifest from the station configuration.
+"""Build the contract §5 manifest from a station configuration.
 
 The manifest is validated with the protocol package before the station serves
-it; an invalid manifest is a station bug and therefore raises.
+it; an invalid manifest is a station bug and therefore raises. The mock and the
+real station declare the same policy keys; only the station identity, the rate
+and the camera sizes come from the configuration.
 """
 
 from __future__ import annotations
@@ -11,12 +13,10 @@ from typing import Any
 from neodroid_protocol.manifest import manifest_to_dict, validate_manifest
 from neodroid_protocol.types import API_VERSION, CameraSpec, Manifest, ValueSpec
 
-from . import __version__
-from .config import MockConfig
+from . import __version__, droid
+from .config import MockConfig, StationConfig
 from .sim import ACTION_SIZE, CAMERA_KEYS
 
-STATION = "mock"
-STATION_CONFIG = "mock-v0"
 CAPABILITIES = ("reset", "step", "spec")
 
 ACTION_NAMES = (
@@ -45,27 +45,67 @@ DIAGNOSTICS = {
     "neodroid/prev_action_t_apply_ns": ValueSpec(shape=(), dtype="int64"),
 }
 
+MOCK_STATION = "mock"
+MOCK_STATION_CONFIG = "mock-v0"
+REAL_STATION = "panda"
+REAL_STATION_CONFIG = "hardware-v1"
+
 
 def build_manifest(config: MockConfig) -> Manifest:
-    """The manifest for ``config``, guaranteed to pass ``validate_manifest``."""
-    manifest = Manifest(
-        station=STATION,
-        api_version=API_VERSION,
+    """The manifest for the M0 mock station, guaranteed to pass validation."""
+    return _manifest(
+        station=MOCK_STATION,
         rate_hz=config.rate_hz,
-        capabilities=CAPABILITIES,
-        action=ValueSpec(shape=(ACTION_SIZE,), dtype="float32"),
-        action_names=ACTION_NAMES,
-        observations=dict(OBSERVATIONS),
-        diagnostics=dict(DIAGNOSTICS),
-        cameras={key: CameraSpec(width=config.image_width, height=config.image_height) for key in CAMERA_KEYS},
-        build={"artoo": __version__, "protocol": API_VERSION, "station_config": STATION_CONFIG},
+        cameras={key: (config.image_width, config.image_height) for key in CAMERA_KEYS},
+        station_config=MOCK_STATION_CONFIG,
+        action_size=ACTION_SIZE,
+        label="mock",
     )
-    problems = validate_manifest(manifest)
-    if problems:
-        raise ValueError("invalid mock manifest: " + "; ".join(problems))
-    return manifest
+
+
+def build_station_manifest(config: StationConfig) -> Manifest:
+    """The manifest for the M1 hardware station, guaranteed to pass validation."""
+    return _manifest(
+        station=REAL_STATION,
+        rate_hz=config.server.rate_hz,
+        cameras={key: (camera.width, camera.height) for key, camera in config.cameras.items()},
+        station_config=REAL_STATION_CONFIG,
+        action_size=droid.ACTION_SIZE,
+        label="station",
+    )
 
 
 def manifest_dict(config: MockConfig) -> dict[str, Any]:
     """The wire form of :func:`build_manifest`."""
     return manifest_to_dict(build_manifest(config))
+
+
+def station_manifest_dict(config: StationConfig) -> dict[str, Any]:
+    """The wire form of :func:`build_station_manifest`."""
+    return manifest_to_dict(build_station_manifest(config))
+
+
+def _manifest(
+    station: str,
+    rate_hz: float,
+    cameras: dict[str, tuple[int, int]],
+    station_config: str,
+    action_size: int,
+    label: str,
+) -> Manifest:
+    manifest = Manifest(
+        station=station,
+        api_version=API_VERSION,
+        rate_hz=rate_hz,
+        capabilities=CAPABILITIES,
+        action=ValueSpec(shape=(action_size,), dtype="float32"),
+        action_names=ACTION_NAMES,
+        observations=dict(OBSERVATIONS),
+        diagnostics=dict(DIAGNOSTICS),
+        cameras={key: CameraSpec(width=size[0], height=size[1]) for key, size in cameras.items()},
+        build={"artoo": __version__, "protocol": API_VERSION, "station_config": station_config},
+    )
+    problems = validate_manifest(manifest)
+    if problems:
+        raise ValueError(f"invalid {label} manifest: " + "; ".join(problems))
+    return manifest

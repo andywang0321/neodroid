@@ -127,7 +127,7 @@ class TestReset(StationSessionCase):
         await self.reset(websocket)
         arm = self.ports.arm
         calls = [call for call in arm.calls if call != "read"]
-        self.assertEqual(calls, ["recover", "set_collision_behavior", "move_to", "start_impedance"])
+        self.assertEqual(calls, ["stop_impedance", "recover", "set_collision_behavior", "move_to", "start_impedance"])
         self.assertEqual((arm.collision, arm.gains), (droid_collision_thresholds(), droid_gains()))
         self.assertEqual(len(arm.moves), 1)
         self.assertEqual(arm.moves[0][1], 0.1)

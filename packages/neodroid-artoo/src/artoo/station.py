@@ -81,8 +81,10 @@ class HardwareStation:
         self._normalizations = 0
 
     def reset(self) -> HardwareFault | None:
-        """Recover, set the DROID collision behaviour, move to the pose, start impedance."""
-        fault = self._arm.recover()
+        """Stop any running motion, recover, configure, move to the pose, start impedance."""
+        fault = self._arm.stop_impedance()
+        if fault is None:
+            fault = self._arm.recover()
         if fault is None:
             fault = self._arm.set_collision_behavior(droid_collision_thresholds())
         if fault is None:

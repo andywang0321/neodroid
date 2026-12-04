@@ -85,26 +85,6 @@ wheels = [
 ]
 
 [[package]]
-name = "franky-control"
-version = "2.1.0"
-source = { registry = "https://pypi.org/simple" }
-dependencies = [
-    { name = "numpy", version = "2.4.6", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.12'" },
-    { name = "numpy", version = "2.5.5", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.12'" },
-    { name = "websockets" },
-]
-wheels = [
-    { url = "https://files.pythonhosted.org/packages/b7/ac/c050b4f16dbfd971d8e2da728fdba83a4efc1f616da685684eae9ec78634/franky_control-2.1.0-cp311-cp311-manylinux_2_28_x86_64.whl", hash = "sha256:b4ba6962179a8fa59c15c87e534603ab3b0cb0275eeb3eecbc4343ba128001d3", size = 3777782, upload-time = "2026-12-02T16:03:01.135Z" },
-    { url = "https://files.pythonhosted.org/packages/2f/30/c9da31f9337f76028240203fa3c4ad5d6dd725013aaa7ef40bd286121de0/franky_control-2.1.0-cp311-cp311-manylinux_2_34_x86_64.whl", hash = "sha256:63a8dc9da8176a52aff16ee41e2fd456c2412c9708e86ad104f9add3fb354765", size = 3643615, upload-time = "2026-12-02T16:03:02.427Z" },
-    { url = "https://files.pythonhosted.org/packages/6a/20/3fa8ae4918576142ef5aa2c29df8b98e7ab3fad2a0159a41db32b5375278/franky_control-2.1.0-cp312-cp312-manylinux_2_28_x86_64.whl", hash = "sha256:d1f9847a4ff79358f723595eaf079e3f26e881f2e4909b39e45166f3528d57f6", size = 3786589, upload-time = "2026-12-02T16:03:03.841Z" },
-    { url = "https://files.pythonhosted.org/packages/fb/9d/0affad65a86ef67d02aab5956a6da2c879d0385dbcb1f2ec77f8ee38d42e/franky_control-2.1.0-cp312-cp312-manylinux_2_34_x86_64.whl", hash = "sha256:f3cd4c8ba8e05d43457a8067ecf92dbaf1c80c0e1ba18dce237b4959e296c43f", size = 3646958, upload-time = "2026-12-02T16:03:05.323Z" },
-    { url = "https://files.pythonhosted.org/packages/3c/ca/3ade91ded575cbccf7856b662ec3c866c668bf92187e293f27c734549f2d/franky_control-2.1.0-cp313-cp313-manylinux_2_28_x86_64.whl", hash = "sha256:a9a120f8f042f6ebfe64cf6d3cf294ab09122e30fc2bc608e3d50fd020b88787", size = 3786623, upload-time = "2026-12-02T16:03:06.75Z" },
-    { url = "https://files.pythonhosted.org/packages/83/3f/494f4405c0408e2c63059cb5f2853ba04718b440161f63ff68d93f8b2794/franky_control-2.1.0-cp313-cp313-manylinux_2_34_x86_64.whl", hash = "sha256:fd2c828f9477a1235e269983d5eeae5c64841bea361dfe1bd05732f2e4c8380c", size = 3646954, upload-time = "2026-12-02T16:03:08.331Z" },
-    { url = "https://files.pythonhosted.org/packages/fe/42/4e62013148927861006f5fe6b7df55256e9da101280bb567ecb06de50583/franky_control-2.1.0-cp314-cp314-manylinux_2_28_x86_64.whl", hash = "sha256:b86b461899b20221454f2cd498cf14fe6edcb2c52f29ecf176bd4f38271a98f3", size = 3789194, upload-time = "2026-12-02T16:03:09.83Z" },
-    { url = "https://files.pythonhosted.org/packages/84/ee/63d31e32792e1d1b1643f2334de9ad2075a1b181516f5a86394af77dc020/franky_control-2.1.0-cp314-cp314-manylinux_2_34_x86_64.whl", hash = "sha256:0426d3864cd4998da150da96e5d0a3df4a1f4c2a1e0b57f135e103d0bd6e5233", size = 3649237, upload-time = "2026-12-02T16:03:11.07Z" },
-]
-
-[[package]]
 name = "librt"
 version = "0.17.0"
 source = { registry = "https://pypi.org/simple" }
@@ -303,19 +283,12 @@ dependencies = [
     { name = "websockets" },
 ]
 
-[package.optional-dependencies]
-hardware = [
-    { name = "franky-control" },
-]
-
 [package.metadata]
 requires-dist = [
-    { name = "franky-control", marker = "extra == 'hardware'", specifier = "==2.1.0" },
     { name = "neodroid-protocol", editable = "packages/neodroid-protocol" },
     { name = "numpy", specifier = ">=1.24" },
     { name = "websockets", specifier = ">=12" },
 ]
-provides-extras = ["hardware"]
 
 [[package]]
 name = "neodroid-protocol"

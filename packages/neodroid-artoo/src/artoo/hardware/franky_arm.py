@@ -207,6 +207,8 @@ class FrankyArm:
         fault = self._connection_fault("stop_impedance")
         if fault is not None:
             return fault
+        if self._motion is None:
+            return None
         robot, franky = self._robot, self._franky
         errors = _franky_errors(franky)
         try:

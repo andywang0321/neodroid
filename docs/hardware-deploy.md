@@ -15,6 +15,9 @@ the machine-side procedure.
 - The arm in FCI mode at `172.16.0.2`, Desk end-effector load 1.1 kg (CoM
   `[0, 0, 0.057]`). **franky cannot set the load**; it must stay correct in
   Desk. The station config only records it as provenance.
+- This station's system version is **4.2.2** (recorded 2026-12-03), i.e.
+  libfranka server version **5**. The ZED serials are wrist
+  **`14452055`** and exterior **`23474280`**.
 
 ## 1. Clone and environment
 
@@ -46,6 +49,12 @@ uv pip install "franky-control==2.1.0" \
 uv pip list | grep franky        # must end in +libfranka.0.9.1
 ```
 
+`franky-control` is deliberately **not** a project dependency: its correct
+wheel depends on the robot's server version, so it is installed into the uv
+venv after `uv sync`. Because of that, run the station and the checks with the
+venv binaries (`.venv/bin/artoo`, `.venv/bin/python`) rather than `uv run`,
+which would sync the venv back to the lock (and remove franky).
+
 If the wheel is wrong, the first connection attempt raises
 `IncompatibleVersionException: libfranka: Incompatible library version
 (server version: N, library version: M)` — install the wheel for server
@@ -60,8 +69,9 @@ version `N`.
 
 ```bash
 cd ~/neodroid
-uv run python /usr/local/zed/get_python_api.py
-uv run python -c "import pyzed.sl as sl; print(sl.Camera.get_sdk_version())"
+uv sync --group dev                    # creates .venv and installs the workspace
+.venv/bin/python /usr/local/zed/get_python_api.py
+.venv/bin/python -c "import pyzed.sl as sl; print(sl.Camera.get_sdk_version())"
 ```
 
 3. List the camera serials:
@@ -93,8 +103,8 @@ payload_mass_kg = 1.1
 payload_com_m = [0.0, 0.0, 0.057]
 
 [cameras]
-"observation/wrist_image_left" = { backend = "zed", serial = 0, width = 320, height = 180 }
-"observation/exterior_image_1_left" = { backend = "zed", serial = 0, width = 320, height = 180 }
+"observation/wrist_image_left" = { backend = "zed", serial = 14452055, width = 320, height = 180 }
+"observation/exterior_image_1_left" = { backend = "zed", serial = 23474280, width = 320, height = 180 }
 ```
 
 The camera keys must stay the policy keys from contract §4b; the station
@@ -107,14 +117,21 @@ client running:
 
 ```bash
 cd ~/neodroid
-uv run python scripts/hardware_check.py --yes \
-  --wrist-serial <wrist> --exterior-serial <exterior>
+.venv/bin/python scripts/hardware_check.py --yes \
+  --wrist-serial 14452055 --exterior-serial 23474280
+.venv/bin/python scripts/station_smoke.py --config artoo.toml --yes
 ```
 
-It connects, recovers, sets DROID's collision behaviour, resets to the DROID
-pose, holds 5 s at 15 Hz, performs a ±0.02 rad step on joint 1, opens both
-cameras, and prints one JSON object. Exit code 0 only if every bound in
-`docs/m1.md` §Acceptance passes.
+`hardware_check.py` talks to the arm and cameras directly: connect, recover,
+DROID collision behaviour, reset, 5 s hold, a ±0.02 rad step, both cameras;
+it prints one JSON object.
+
+`station_smoke.py` starts the actual `artoo` station from `artoo.toml`, drives
+it with the unchanged `threepio` client, and checks the session path: reset,
+10 steps, a **second** reset (which switches the motion type again), two live
+camera streams, `spec` telemetry, and a clean SIGTERM exit. Both print one
+JSON object; exit code 0 only if every `docs/m1.md` bound passes. Run the
+station smoke only after the direct check passed.
 
 ## 6. Run the station and the client
 
@@ -122,7 +139,7 @@ Station (`bb8`):
 
 ```bash
 cd ~/neodroid
-uv run artoo --config artoo.toml
+.venv/bin/artoo --config artoo.toml
 ```
 
 Client (same machine, or a laptop on the lab network):

@@ -1,8 +1,7 @@
 """The franky-backed ``ArmPort``, tested against a fake ``franky`` module.
 
-The dev machine has no franky (and no robot): the tests inject a stand-in module
-through ``sys.modules`` with ``unittest.mock.patch.dict`` and assert the exact
-franky calls and kwargs from ``docs/m1.md``, both success and failure paths.
+The dev machine has no franky or robot: the tests inject a stand-in module
+through ``sys.modules`` and assert the exact franky calls and kwargs.
 """
 
 from __future__ import annotations
@@ -286,8 +285,10 @@ class TestStopImpedance(unittest.TestCase):
 
     def test_network_exception_on_stop_is_a_connection_fault(self) -> None:
         fake = _backend()
+        arm = _connect(fake)
+        assert arm.start_impedance(_gains()) is None
         fake.module.Robot.return_value.stop.side_effect = fake.error("NetworkException")
-        self.assertEqual(_connect(fake).stop_impedance().kind, "connection")
+        self.assertEqual(arm.stop_impedance().kind, "connection")  # type: ignore[union-attr]
 
     def test_close_stops_the_motion_and_disconnects(self) -> None:
         fake = _backend()

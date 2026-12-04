@@ -19,3 +19,6 @@ payload_com_m = [0.0, 0.0, 0.057]
 [cameras]
 "observation/wrist_image_left" = { backend = "fake", serial = 0, width = 320, height = 180 }
 "observation/exterior_image_1_left" = { backend = "fake", serial = 0, width = 320, height = 180 }
+
+[gripper]
+backend = "null"

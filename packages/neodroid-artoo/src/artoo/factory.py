@@ -9,7 +9,8 @@ names here are the integration contract with the W1/W2 backends:
 - ``franky`` robot -> ``artoo.hardware.franky_arm.FrankyArm(ip=...)``
 - ``fake`` camera -> ``artoo.cameras.fake.FakeCamera(width=..., height=...)``
 - ``zed`` camera -> ``artoo.cameras.zed.ZedCamera(serial=..., width=..., height=...)``
-- gripper -> ``artoo.hardware.null_gripper.NullGripper()``
+- ``null`` gripper -> ``artoo.hardware.null_gripper.NullGripper()``
+- ``robotiq`` gripper -> ``artoo.hardware.robotiq_gripper.RobotiqGripper(device_id=..., ...)``
 """
 
 from __future__ import annotations
@@ -19,7 +20,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Any
 
-from .config import CameraConfig, RobotConfig, StationConfig
+from .config import CameraConfig, GripperConfig, RobotConfig, StationConfig
 from .hardware.contract import ArmPort, CameraPort, GripperPort, HardwareFault
 
 ROBOT_BACKENDS: Mapping[str, tuple[str, str]] = {
@@ -30,7 +31,10 @@ CAMERA_BACKENDS: Mapping[str, tuple[str, str]] = {
     "fake": ("artoo.cameras.fake", "FakeCamera"),
     "zed": ("artoo.cameras.zed", "ZedCamera"),
 }
-GRIPPER_BACKEND = ("artoo.hardware.null_gripper", "NullGripper")
+GRIPPER_BACKENDS: Mapping[str, tuple[str, str]] = {
+    "null": ("artoo.hardware.null_gripper", "NullGripper"),
+    "robotiq": ("artoo.hardware.robotiq_gripper", "RobotiqGripper"),
+}
 
 
 @dataclass(frozen=True)
@@ -55,7 +59,7 @@ def build_ports(config: StationConfig) -> PortsResult:
     problems: list[str] = []
     arm = _build_arm(config.robot, problems)
     cameras = _build_cameras(config.cameras, problems)
-    gripper = _build_gripper(problems)
+    gripper = _build_gripper(config.gripper, problems)
     if arm is None or gripper is None or problems:
         return PortsResult(problems=tuple(dict.fromkeys(problems)))
     return PortsResult(ports=StationPorts(arm=arm, cameras=cameras, gripper=gripper))
@@ -105,8 +109,22 @@ def _build_cameras(cameras: Mapping[str, CameraConfig], problems: list[str]) -> 
     return ports
 
 
-def _build_gripper(problems: list[str]) -> GripperPort | None:
-    return _instantiate(GRIPPER_BACKEND, "gripper backend", {}, problems)
+def _build_gripper(gripper: GripperConfig, problems: list[str]) -> GripperPort | None:
+    target = GRIPPER_BACKENDS.get(gripper.backend)
+    if target is None:
+        problems.append(f"unknown gripper backend {gripper.backend!r}; expected one of {sorted(GRIPPER_BACKENDS)}")
+        return None
+    kwargs: dict[str, Any] = (
+        {}
+        if gripper.backend == "null"
+        else {
+            "device_id": gripper.device_id,
+            "com_port": gripper.com_port,
+            "speed": gripper.speed,
+            "force": gripper.force,
+        }
+    )
+    return _instantiate(target, f"gripper backend {gripper.backend!r}", kwargs, problems)
 
 
 def _instantiate(

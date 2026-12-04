@@ -20,7 +20,7 @@ from unittest import mock
 
 import websockets
 from artoo import cli
-from artoo.config import POLICY_CAMERA_KEYS, CameraConfig, RobotConfig
+from artoo.config import POLICY_CAMERA_KEYS, CameraConfig, GripperConfig, RobotConfig
 from artoo.factory import build_ports
 from artoo.manifest import station_manifest_dict
 from neodroid_protocol import dumps
@@ -143,6 +143,7 @@ class TestFactory(unittest.TestCase):
             "artoo.hardware.fake_arm": SimpleNamespace(FakeArm=spy("fake_arm")),
             "artoo.hardware.franky_arm": SimpleNamespace(FrankyArm=spy("franky_arm")),
             "artoo.hardware.null_gripper": SimpleNamespace(NullGripper=spy("gripper")),
+            "artoo.hardware.robotiq_gripper": SimpleNamespace(RobotiqGripper=spy("robotiq_gripper")),
             "artoo.cameras.fake": SimpleNamespace(FakeCamera=spy("fake_camera")),
             "artoo.cameras.zed": SimpleNamespace(ZedCamera=spy("zed_camera")),
         }
@@ -150,11 +151,18 @@ class TestFactory(unittest.TestCase):
         with mock.patch("artoo.factory.importlib.import_module", side_effect=modules.__getitem__):
             self.assertIsNotNone(build_ports(station_config()).ports)
             self.assertIsNotNone(build_ports(station_config(robot=RobotConfig(), cameras=zed)).ports)
+            self.assertIsNotNone(build_ports(station_config(gripper=GripperConfig(backend="robotiq"))).ports)
         self.assertEqual(calls["fake_arm"], {})
         self.assertEqual(calls["franky_arm"], {"ip": "172.16.0.2"})
         self.assertEqual(calls["fake_camera"], {"width": 320, "height": 180})
         self.assertEqual(calls["gripper"], {})
+        self.assertEqual(calls["robotiq_gripper"], {"device_id": 9, "com_port": None, "speed": 150, "force": 100})
         self.assertIn("zed_camera", calls)
+
+    def test_unknown_gripper_backend_is_a_problem_value(self) -> None:
+        result = build_ports(station_config(gripper=GripperConfig(backend="nope")))
+        self.assertIsNone(result.ports)
+        self.assertTrue(any("unknown gripper backend" in problem for problem in result.problems), result.problems)
 
     def test_importing_factory_imports_no_backend_or_sdk(self) -> None:
         code = (

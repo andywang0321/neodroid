@@ -66,6 +66,24 @@ If the wheel is wrong, the first connection attempt raises
 (server version: N, library version: M)` — install the wheel for server
 version `N`.
 
+## 2b. Install the Robotiq 2F-85 gripper library
+
+The DROID station's gripper is a Robotiq 2F-85 on a USB serial adapter:
+`/dev/ttyUSB0`, default Modbus device id **9**. Its Python driver is
+`pyrobotiqgripper` v3.x (pure Python: `pymodbus`, `pyserial`, `numpy`). Like
+`franky` it is not a project dependency, so install it into the uv venv after
+`uv sync`:
+
+```bash
+cd ~/neodroid
+uv pip install --python .venv/bin/python pyrobotiqgripper
+.venv/bin/python -c "import pyrobotiqgripper; print(pyrobotiqgripper.__version__)"
+```
+
+Check that `/dev/ttyUSB0` appears when the gripper is plugged in
+(`ls -l /dev/ttyUSB*`) and that the user is in the `dialout` group. Leaving
+`com_port` out of `artoo.toml` lets the library auto-detect the adapter.
+
 ## 3. Install the ZED SDK and its Python bindings
 
 1. Download the ZED SDK for Ubuntu 22.04 (CUDA) from
@@ -113,7 +131,16 @@ payload_com_m = [0.0, 0.0, 0.057]
 [cameras]
 "observation/wrist_image_left" = { backend = "zed", serial = 14452055, width = 320, height = 180 }
 "observation/exterior_image_1_left" = { backend = "zed", serial = 23474280, width = 320, height = 180 }
+
+[gripper]
+backend = "robotiq"          # "null" on a dev machine without a gripper
+device_id = 9                # Robotiq Modbus device id
+com_port = "/dev/ttyUSB0"    # omit to let the library auto-detect
+speed = 150                  # 0..255, higher = faster
+force = 100                  # 0..255, higher = grip harder
 ```
+
+`backend = "null"` keeps the M1 echo behaviour and needs no hardware.
 
 The camera keys must stay the policy keys from contract §4b; the station
 builds its manifest from this table.
@@ -127,12 +154,17 @@ client running:
 cd ~/neodroid
 .venv/bin/python scripts/hardware_check.py --yes \
   --wrist-serial 14452055 --exterior-serial 23474280
+.venv/bin/python scripts/gripper_check.py --yes --device-id 9 --com-port /dev/ttyUSB0
 .venv/bin/python scripts/station_smoke.py --config artoo.toml --yes
 ```
 
 `hardware_check.py` talks to the arm and cameras directly: connect, recover,
 DROID collision behaviour, reset, 5 s hold, a ±0.02 rad step, both cameras;
 it prints one JSON object.
+
+`gripper_check.py` talks to the Robotiq directly (no arm): connect, `--cycles`
+open/close cycles, normalized readings; it prints one JSON object and exits
+nonzero if the gripper does not track the commands.
 
 `station_smoke.py` starts the actual `artoo` station from `artoo.toml`, drives
 it with the unchanged `threepio` client, and checks the session path: reset,
@@ -177,6 +209,8 @@ The observation dict has the same keys as the M0 mock: `observation/joint_positi
 | `ModuleNotFoundError: franky` | wrong environment | `uv pip list \| grep franky`; `uv sync` |
 | camera not found / `HardwareFault: camera` | serial wrong, udev, or camera busy | `ZED_Explorer --all`, verify the serials in `artoo.toml`, no other ZED consumer |
 | `pyzed` import error | SDK installed for another Python | rerun `.venv/bin/python /usr/local/zed/get_python_api.py` |
+| `pyrobotiqgripper is not installed` / gripper connection fault | driver missing, or wrong `com_port` / `device_id` | install per §2b; `ls -l /dev/ttyUSB*`, check the `dialout` group, confirm device id 9 |
+| `gripper_check.py` readings do not track open/close | another Modbus client owns the port, or the adapter is unplugged | close other gripper tools, replug `/dev/ttyUSB0`, rerun the check |
 | ZED setup script: `No module named 'requests'` or `No module named pip` | the venv has neither | `uv pip install requests pip`, then rerun the script (2026-12-03 session) |
 | station refuses to start with a config problem | invalid TOML | the CLI prints every problem; fix `artoo.toml` |
 | client disconnects during the first reset | the reset move blocks longer than the client timeout | `Robot(..., timeout=30)`; the station's ping timeout is 60 s by design |

@@ -1,0 +1,21 @@
+# Dev-machine station: no arm and no ZED SDK required.
+#   artoo --config examples/artoo.fake.toml
+# The M0 client quickstart then works unchanged against ws://127.0.0.1:9090.
+
+[server]
+host = "127.0.0.1"
+port = 9090
+rate_hz = 15.0
+action_timeout_s = 2.0
+
+[robot]
+backend = "fake"
+ip = "172.16.0.2"
+reset_on_start = true
+reset_relative_dynamics = 0.1
+payload_mass_kg = 1.1
+payload_com_m = [0.0, 0.0, 0.057]
+
+[cameras]
+"observation/wrist_image_left" = { backend = "fake", serial = 0, width = 320, height = 180 }
+"observation/exterior_image_1_left" = { backend = "fake", serial = 0, width = 320, height = 180 }

@@ -1,7 +1,9 @@
 """artoo: the neodroid station server.
 
-M0 ships the mock station only: no arm, no cameras, no recording. The real
-station lands in M1. Importing this package must not require Franka software.
+``artoo.mock`` is the M0 mock station (console script ``artoo-mock``);
+``artoo.cli`` is the real station (console script ``artoo``), which selects fake
+or hardware backends from ``artoo.toml``. Importing this package never imports a
+hardware SDK.
 """
 
 __version__ = "0.1.0"

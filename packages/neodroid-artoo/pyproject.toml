@@ -1,11 +1,16 @@
 [project]
 name = "neodroid-artoo"
 version = "0.1.0"
-description = "The neodroid station server (M0: mock station, no hardware)."
-requires-python = ">=3.9"
+description = "The neodroid station server (M0 mock station and M1 real Panda station)."
+requires-python = ">=3.11"
 dependencies = ["neodroid-protocol~=0.1.0", "numpy>=1.24", "websockets>=12"]
 
+[project.optional-dependencies]
+# Installed on bb8 only; the dev machine and CI run with backend = "fake".
+hardware = ["franky-control==2.1.0"]
+
 [project.scripts]
+artoo = "artoo.cli:main"
 artoo-mock = "artoo.mock:main"
 
 [build-system]

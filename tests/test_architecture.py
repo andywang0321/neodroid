@@ -19,6 +19,18 @@ PROTOCOL_FORBIDDEN = {"numpy", "websockets", "websocket", "torch", "franky", "ar
 PURE_FORBIDDEN = {"time", "random", "socket", "subprocess"}
 ARTOO_FORBIDDEN = {"threepio"}
 THREEPIO_FORBIDDEN = {"artoo", "websockets", "torch", "franky", "pandas"}
+HARDWARE_SDKS = {"franky", "pyzed"}
+HARDWARE_BACKEND_FILES = {
+    Path("neodroid-artoo/src/artoo/hardware/franky_arm.py"),
+    Path("neodroid-artoo/src/artoo/cameras/zed.py"),
+}
+CONCRETE_BACKENDS = {
+    "artoo.hardware.fake_arm",
+    "artoo.hardware.franky_arm",
+    "artoo.hardware.null_gripper",
+    "artoo.cameras.fake",
+    "artoo.cameras.zed",
+}
 
 
 def package_sources() -> list[Path]:
@@ -27,6 +39,30 @@ def package_sources() -> list[Path]:
 
 def package_tests() -> list[Path]:
     return sorted(path for path in PACKAGES.glob("*/tests/**/*.py") if "__pycache__" not in path.parts)
+
+
+def artoo_sources() -> list:
+    return sorted(
+        path for path in (PACKAGES / "neodroid-artoo/src/artoo").rglob("*.py") if "__pycache__" not in path.parts
+    )
+
+
+def imported_modules(path: Path) -> set:
+    """Fully qualified module names imported by ``path``, relative imports resolved."""
+    parts = path.relative_to(PACKAGES).parts
+    source = parts.index("src")
+    package = list(parts[source + 1 : -1])
+    modules: set = set()
+    for node in ast.walk(ast.parse(path.read_text())):
+        if isinstance(node, ast.Import):
+            modules.update(alias.name for alias in node.names)
+        elif isinstance(node, ast.ImportFrom):
+            if node.level:
+                prefix = ".".join(package[: len(package) - node.level + 1])
+                modules.add(f"{prefix}.{node.module}" if node.module else prefix)
+            elif node.module:
+                modules.add(node.module)
+    return modules
 
 
 def imported_names(path: Path) -> set:
@@ -59,6 +95,47 @@ class TestFunctionBudget(unittest.TestCase):
                 assert node.end_lineno is not None
                 size = node.end_lineno - node.lineno + 1
                 self.assertLessEqual(size, MAX_FUNCTION_LINES, f"{path.relative_to(ROOT)}:{node.name} has {size} lines")
+
+
+class TestM1ImportBoundaries(unittest.TestCase):
+    def _assert_no_imports(self, path: Path, forbidden: set) -> None:
+        overlap = imported_modules(path) & forbidden
+        self.assertFalse(overlap, f"{path.relative_to(ROOT)} imports {sorted(overlap)}")
+
+    def test_hardware_sdks_stay_inside_the_backend_modules(self) -> None:
+        for path in artoo_sources():
+            if path.relative_to(PACKAGES) in HARDWARE_BACKEND_FILES:
+                continue
+            overlap = {module.split(".")[0] for module in imported_modules(path)} & HARDWARE_SDKS
+            self.assertFalse(overlap, f"{path.relative_to(ROOT)} imports {sorted(overlap)}")
+
+    def test_only_the_factory_imports_concrete_backends(self) -> None:
+        factory = PACKAGES / "neodroid-artoo/src/artoo/factory.py"
+        for path in artoo_sources():
+            if path == factory:
+                continue
+            self._assert_no_imports(path, CONCRETE_BACKENDS)
+
+    def test_session_config_station_and_factory_stay_independent(self) -> None:
+        artoo = PACKAGES / "neodroid-artoo/src/artoo"
+        forbidden = {
+            artoo / "session.py": {"artoo.sim", "artoo.factory", "artoo.mock", "artoo.station", "artoo.cli"},
+            artoo / "config.py": {"artoo.factory", "artoo.session", "artoo.station", "artoo.cli"},
+            artoo / "station.py": {"artoo.factory", "artoo.mock", "artoo.cli"},
+            artoo / "factory.py": {"artoo.mock", "artoo.session", "artoo.station", "artoo.cli"},
+        }
+        for path, banned in forbidden.items():
+            with self.subTest(module=path.name):
+                self._assert_no_imports(path, banned)
+
+    def test_only_the_cli_imports_the_factory(self) -> None:
+        factory_module = "artoo.factory"
+        importers = {
+            path.relative_to(PACKAGES / "neodroid-artoo/src").with_suffix("").as_posix()
+            for path in artoo_sources()
+            if factory_module in imported_modules(path) and path.name != "factory.py"
+        }
+        self.assertEqual(importers, {"artoo/cli"})
 
 
 class TestImportBoundaries(unittest.TestCase):

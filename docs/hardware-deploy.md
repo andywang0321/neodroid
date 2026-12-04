@@ -80,9 +80,31 @@ uv pip install --python .venv/bin/python pyrobotiqgripper
 .venv/bin/python -c "import pyrobotiqgripper; print(pyrobotiqgripper.__version__)"
 ```
 
-Check that `/dev/ttyUSB0` appears when the gripper is plugged in
-(`ls -l /dev/ttyUSB*`) and that the user is in the `dialout` group. Leaving
-`com_port` out of `artoo.toml` lets the library auto-detect the adapter.
+Check that `/dev/ttyUSB0` appears when the gripper is plugged in and that the
+user can open it:
+
+```bash
+id -nG | tr ' ' '\n' | grep -x dialout
+ls -l /dev/ttyUSB0
+# expected: crw-rw---- 1 root dialout ...
+```
+
+If `dialout` is missing, add it once and start a new login session (or
+`newgrp dialout` for the current shell):
+
+```bash
+sudo usermod -aG dialout "$USER"
+```
+
+Then use the explicit path; the library otherwise probes every serial port,
+and a blanket permission error looks like "no gripper detected":
+
+```bash
+.venv/bin/python scripts/gripper_check.py --yes --com-port /dev/ttyUSB0 --device-id 9
+```
+
+Leaving `com_port` out of `artoo.toml` lets the library auto-detect the adapter
+on a correct installation.
 
 ## 3. Install the ZED SDK and its Python bindings
 

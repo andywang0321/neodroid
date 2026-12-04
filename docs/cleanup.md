@@ -61,11 +61,12 @@ docker rmi droid-standard-client:panda droid-standard-client:policy-b88be1b \
   droid-standard-nuc:panda droid-standard-nuc:bootstrap droid_reference:latest
 ```
 
-Then reclaim dangling layers:
+Then reclaim only dangling layers, so other projects' stopped containers are
+not removed:
 
 ```bash
+docker image prune -f
 docker builder prune -f
-docker system prune -f
 ```
 
 Do **not** remove `r2d2-droid`/`beyond-pick` automatically; they belong to other
@@ -93,8 +94,8 @@ Stop and remove the DROID client container; keep the openpi environment:
 docker stop droid-client 2>/dev/null || true
 docker rm -f droid-client 2>/dev/null || true
 docker rmi droid-standard-client:panda 2>/dev/null || true
+docker image prune -f
 docker builder prune -f
-docker system prune -f
 ```
 
 Remove the temporary client files:

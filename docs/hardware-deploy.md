@@ -96,15 +96,34 @@ If `dialout` is missing, add it once and start a new login session (or
 sudo usermod -aG dialout "$USER"
 ```
 
-Then use the explicit path; the library otherwise probes every serial port,
-and a blanket permission error looks like "no gripper detected":
+Then use an explicit path; the library otherwise probes every serial port, and
+a blanket permission error looks like "no gripper detected". The FTDI adapter
+on this station is `0403:6015`; pin a stable symlink so `/dev/ttyUSB0` cannot
+move:
 
 ```bash
-.venv/bin/python scripts/gripper_check.py --yes --com-port /dev/ttyUSB0 --device-id 9
+sudo tee /etc/udev/rules.d/99-robotiq.rules <<'EOF'
+SUBSYSTEM=="tty", ATTRS{idVendor}=="0403", ATTRS{idProduct}=="6015", SYMLINK+="robotiq", GROUP="dialout", MODE="0660"
+EOF
+sudo udevadm control --reload-rules
+sudo udevadm trigger
+ls -l /dev/robotiq
 ```
 
-Leaving `com_port` out of `artoo.toml` lets the library auto-detect the adapter
-on a correct installation.
+Then use `/dev/robotiq` everywhere:
+
+```bash
+.venv/bin/python scripts/gripper_check.py --yes --com-port /dev/robotiq --device-id 9
+```
+
+and put `com_port = "/dev/robotiq"` in `[gripper]`. The `dialout` group
+membership persists across reboots; after `usermod` it applies to new login
+sessions (or `newgrp dialout` in the current one). The udev rule keeps the path
+and the group/mode stable across replugs.
+
+If the check reports readings that do not track open/close, it now reads fresh
+Modbus status after the settle time; the station's normal observation path uses
+the cached one-read-per-move value for the 15 Hz loop.
 
 ## 3. Install the ZED SDK and its Python bindings
 
@@ -232,7 +251,7 @@ The observation dict has the same keys as the M0 mock: `observation/joint_positi
 | camera not found / `HardwareFault: camera` | serial wrong, udev, or camera busy | `ZED_Explorer --all`, verify the serials in `artoo.toml`, no other ZED consumer |
 | `pyzed` import error | SDK installed for another Python | rerun `.venv/bin/python /usr/local/zed/get_python_api.py` |
 | `pyrobotiqgripper is not installed` / gripper connection fault | driver missing, or wrong `com_port` / `device_id` | install per §2b; `ls -l /dev/ttyUSB*`, check the `dialout` group, confirm device id 9 |
-| `gripper_check.py` readings do not track open/close | another Modbus client owns the port, or the adapter is unplugged | close other gripper tools, replug `/dev/ttyUSB0`, rerun the check |
+| `gripper_check.py` readings do not track open/close | another Modbus client owns the port, the adapter is unplugged, or the command did not settle | close other gripper tools, use the stable `/dev/robotiq` path, rerun the check (it polls fresh status) |
 | ZED setup script: `No module named 'requests'` or `No module named pip` | the venv has neither | `uv pip install requests pip`, then rerun the script (2026-12-03 session) |
 | station refuses to start with a config problem | invalid TOML | the CLI prints every problem; fix `artoo.toml` |
 | client disconnects during the first reset | the reset move blocks longer than the client timeout | `Robot(..., timeout=30)`; the station's ping timeout is 60 s by design |

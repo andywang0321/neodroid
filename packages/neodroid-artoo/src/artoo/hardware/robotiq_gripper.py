@@ -73,11 +73,18 @@ class RobotiqGripper:
         return None
 
     def read(self) -> float | HardwareFault:
-        """Return the normalized position, or the last command if the read is empty."""
+        """Return the cached normalized position (one Modbus read per move)."""
+        return self._read(refresh=False)
+
+    def read_fresh(self) -> float | HardwareFault:
+        """Read the current position over Modbus; used by the acceptance check."""
+        return self._read(refresh=True)
+
+    def _read(self, refresh: bool) -> float | HardwareFault:
         if self._driver is None:
             return HardwareFault(kind="connection", message="read called before connect")
         try:
-            bits = self._driver.position(refreshStatus=False)
+            bits = self._driver.position(refreshStatus=refresh)
             if bits is None:
                 bits = bits_from_position(self._last_command if self._last_command is not None else OPEN)
             return position_from_bits(bits)

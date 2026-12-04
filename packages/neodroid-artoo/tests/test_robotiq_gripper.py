@@ -29,6 +29,7 @@ class FakeDriver:
         self.bits: int | None = 0
         self.calls: list[str] = []
         self.moves: list[dict[str, Any]] = []
+        self.refresh_reads: list[bool] = []
         self.connect_error: Exception | None = None
         self.activate_error: Exception | None = None
         self.position_error: Exception | None = None
@@ -47,6 +48,7 @@ class FakeDriver:
             raise self.activate_error
 
     def position(self, refreshStatus: bool = False) -> int | None:
+        self.refresh_reads.append(refreshStatus)
         if self.position_error is not None:
             raise self.position_error
         return self.bits
@@ -150,6 +152,13 @@ class TestRead(FakeSdkCase):
             with self.subTest(bits=bits):
                 self.driver.bits = bits
                 self.assertAlmostEqual(self.gripper.read(), expected)
+
+    def test_read_fresh_requests_a_modbus_refresh(self) -> None:
+        self.driver.bits = 255
+        self.assertAlmostEqual(self.gripper.read_fresh(), 1.0)
+        self.assertEqual(self.driver.refresh_reads[-1], True)
+        self.assertAlmostEqual(self.gripper.read(), 1.0)
+        self.assertEqual(self.driver.refresh_reads[-1], False)
 
     def test_none_position_falls_back_to_the_last_command(self) -> None:
         self.assertIsNone(self.gripper.command(0.5))

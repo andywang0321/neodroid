@@ -21,7 +21,7 @@ from typing import Any, Optional
 from artoo.hardware.contract import HardwareFault
 from artoo.hardware.robotiq_gripper import RobotiqGripper
 
-SETTLE_S = 0.5
+SETTLE_S = 1.0
 POSITION_TOLERANCE = 0.25
 
 
@@ -35,7 +35,9 @@ def _fault_message(what: str, fault: HardwareFault) -> str:
 
 
 def _reading(gripper: RobotiqGripper, what: str) -> float:
-    reading = gripper.read()
+    # ``read`` is the cached 15 Hz value; the check must poll the current
+    # Modbus position after the settle delay or it reports the pre-move state.
+    reading = gripper.read_fresh()
     if isinstance(reading, HardwareFault):
         raise RuntimeError(_fault_message(what, reading))
     return reading

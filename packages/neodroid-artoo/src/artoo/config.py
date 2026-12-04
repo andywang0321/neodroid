@@ -22,6 +22,8 @@ from neodroid_protocol.types import (
     DEFAULT_RATE_HZ,
 )
 
+from . import droid
+
 MIN_PORT = 1
 MAX_PORT = 65535
 DEFAULT_IMAGE_WIDTH = 320
@@ -89,6 +91,8 @@ class RobotConfig:
     reset_relative_dynamics: float = 0.1
     payload_mass_kg: float = DEFAULT_PAYLOAD_MASS_KG
     payload_com_m: tuple[float, float, float] = DEFAULT_PAYLOAD_COM_M
+    #: Optional position-mode reset pose (7 joint values); defaults to DROID's.
+    reset_joints: tuple[float, ...] | None = None
 
 
 @dataclass(frozen=True)
@@ -187,6 +191,7 @@ def _robot_problems(robot: object) -> list[str]:
         problems.append("robot.payload_mass_kg must be finite and non-negative")
     if len(robot.payload_com_m) != 3 or not all(_is_finite_number(value) for value in robot.payload_com_m):
         problems.append("robot.payload_com_m must be three finite numbers")
+    problems += [f"robot.{problem}" for problem in droid.reset_joints_problems(robot.reset_joints)]
     return problems
 
 

@@ -83,6 +83,20 @@ def target_from_action(q_measured: np.ndarray, values: Tuple[float, ...]) -> np.
     return q + ACTION_SCALE * normalize_velocity(np.asarray(values[:DOF], dtype=np.float64))
 
 
+def reset_joints_problems(values: object) -> list[str]:
+    """Validate an optional position-mode reset pose; an empty list means valid."""
+    if values is None:
+        return []
+    if not isinstance(values, (tuple, list)) or len(values) != 7:
+        return ["reset_joints must have 7 values"]
+    finite = all(isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v) for v in values)
+    if not finite:
+        return ["reset_joints must contain finite numbers"]
+    if any(float(v) < JOINT_LIMITS[i, 0] or float(v) > JOINT_LIMITS[i, 1] for i, v in enumerate(values)):
+        return ["reset_joints must be inside the joint limits"]
+    return []
+
+
 def within_limits(q: np.ndarray, margin_rad: float) -> bool:
     """True when every joint is at least ``margin_rad`` inside its limit."""
     q = np.asarray(q, dtype=np.float64)

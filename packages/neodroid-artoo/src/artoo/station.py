@@ -41,6 +41,8 @@ class StationSettings:
     reset_relative_dynamics: float = 0.1
     joint_margin_rad: float = JOINT_LIMIT_MARGIN_RAD
     camera_sizes: Mapping[str, tuple[int, int]] = field(default_factory=dict)
+    #: Optional position-mode reset pose; ``None`` means DROID's reset pose.
+    reset_joints: tuple[float, ...] | None = None
 
 
 def droid_gains() -> ImpedanceGains:
@@ -170,7 +172,8 @@ class HardwareStation:
     def _move_to_reset(self) -> HardwareFault | None:
         if not self._settings.reset_on_start:
             return None
-        return self._arm.move_to(droid.RESET_JOINTS, self._settings.reset_relative_dynamics)
+        target = self._settings.reset_joints if self._settings.reset_joints is not None else droid.RESET_JOINTS
+        return self._arm.move_to(np.asarray(target, dtype=np.float64), self._settings.reset_relative_dynamics)
 
     def _target(self, q_measured: np.ndarray, values: tuple[float, ...] | None) -> np.ndarray:
         if values is None:

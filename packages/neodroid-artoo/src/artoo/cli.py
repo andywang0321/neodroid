@@ -11,14 +11,16 @@ from __future__ import annotations
 import argparse
 import asyncio
 import contextlib
+import json
 import signal
 import sys
 from collections.abc import Mapping, Sequence
+from dataclasses import replace
 from typing import Any
 
 from websockets.asyncio.server import serve
 
-from .config import StationConfig, load_config
+from .config import StationConfig, load_config, station_config_problems
 from .factory import StationPorts, build_ports, close_ports, connect_ports
 from .manifest import station_manifest_dict
 from .session import Session, SessionTiming, SingleSessionServer
@@ -36,11 +38,11 @@ EXIT_CONFIG = 2
 def main(argv: Sequence[str] | None = None) -> int:
     """Run the station from ``--config PATH``; return a process exit code."""
     args = _parse_args(argv)
-    loaded = load_config(args.config)
-    if loaded.config is None or loaded.problems:
-        _report(loaded.problems)
+    loaded = _load_station_config(args)
+    if isinstance(loaded, list):
+        _report(loaded)
         return EXIT_CONFIG
-    config = loaded.config
+    config = loaded
     try:
         manifest = station_manifest_dict(config)
     except ValueError as exc:
@@ -96,6 +98,7 @@ def station_settings(config: StationConfig) -> StationSettings:
         reset_on_start=config.robot.reset_on_start,
         reset_relative_dynamics=config.robot.reset_relative_dynamics,
         camera_sizes={key: (camera.width, camera.height) for key, camera in config.cameras.items()},
+        reset_joints=config.robot.reset_joints,
     )
 
 
@@ -107,7 +110,35 @@ def session_timing(config: StationConfig) -> SessionTiming:
 def _parse_args(argv: Sequence[str] | None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(prog="artoo", description="neodroid real station")
     parser.add_argument("--config", required=True, help="path to artoo.toml")
+    parser.add_argument(
+        "--reset-joints",
+        default=None,
+        help="JSON 7-array overriding the position-mode reset pose (M2 A/B start-pose alignment)",
+    )
     return parser.parse_args(argv)
+
+
+def _load_station_config(args: argparse.Namespace) -> StationConfig | list[str]:
+    """Load and validate the config, then apply ``--reset-joints``."""
+    loaded = load_config(args.config)
+    if loaded.config is None or loaded.problems:
+        return list(loaded.problems)
+    return _apply_reset_override(loaded.config, args)
+
+
+def _apply_reset_override(config: StationConfig, args: argparse.Namespace) -> StationConfig | list[str]:
+    """Apply ``--reset-joints``; a problem list is a configuration error."""
+    if args.reset_joints is None:
+        return config
+    try:
+        values = json.loads(args.reset_joints)
+    except ValueError as exc:
+        return [f"--reset-joints is not valid JSON: {exc}"]
+    if not isinstance(values, list):
+        return ["--reset-joints must be a JSON array of 7 numbers"]
+    candidate = replace(config, robot=replace(config.robot, reset_joints=tuple(values)))
+    problems = station_config_problems(candidate)
+    return problems if problems else candidate
 
 
 def install_signal_handlers(loop: asyncio.AbstractEventLoop, stop: asyncio.Event) -> None:

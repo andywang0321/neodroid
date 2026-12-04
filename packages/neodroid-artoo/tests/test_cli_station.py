@@ -12,6 +12,7 @@ import sys
 import tempfile
 import time
 import unittest
+from argparse import Namespace
 from contextlib import redirect_stderr
 from pathlib import Path
 from types import SimpleNamespace
@@ -176,6 +177,22 @@ class TestFactory(unittest.TestCase):
             self.assertEqual(cli.connect_ports(result.ports), [])
         finally:
             cli.close_ports(result.ports)
+
+
+class TestResetJointsOverride(unittest.TestCase):
+    def test_override_is_parsed_and_validated(self) -> None:
+        config = station_config()
+        import json
+
+        from artoo import droid
+
+        good = cli._apply_reset_override(config, Namespace(reset_joints=json.dumps(list(droid.RESET_JOINTS))))
+        self.assertNotIsInstance(good, list)
+        self.assertEqual(tuple(good.robot.reset_joints), tuple(float(x) for x in droid.RESET_JOINTS))
+        bad_json = cli._apply_reset_override(config, Namespace(reset_joints="not json"))
+        out_of_limits = cli._apply_reset_override(config, Namespace(reset_joints="[9.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]"))
+        self.assertTrue(isinstance(bad_json, list) and bad_json)
+        self.assertTrue(isinstance(out_of_limits, list) and out_of_limits)
 
 
 class TestServeStation(unittest.IsolatedAsyncioTestCase):

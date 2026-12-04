@@ -74,7 +74,7 @@ def _fake_config(path: Path, port: int) -> None:
 def _check(port: int) -> dict[str, Any]:
     from threepio import Robot
 
-    with Robot(host="127.0.0.1", port=port, rate=15.0, timeout=10.0) as robot:
+    with Robot(host="127.0.0.1", port=port, rate=15.0, timeout=30.0) as robot:
         first = robot.reset()
         q0 = first["observation/joint_position"]
         reset_distance = float(max(abs(q - reset) for q, reset in zip(q0, droid.RESET_JOINTS)))

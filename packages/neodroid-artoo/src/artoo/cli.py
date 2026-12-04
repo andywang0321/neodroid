@@ -24,8 +24,11 @@ from .manifest import station_manifest_dict
 from .session import Session, SessionTiming, SingleSessionServer
 from .station import HardwareStation, StationSettings
 
-PING_INTERVAL_S = 1.0
-PING_TIMEOUT_S = 3.0
+#: The hardware reset moves the arm synchronously inside the session, blocking
+#: the event loop for as long as the move takes; a short ping timeout would
+#: drop a healthy client mid-reset.
+PING_INTERVAL_S = 10.0
+PING_TIMEOUT_S = 60.0
 EXIT_STARTUP = 1
 EXIT_CONFIG = 2
 

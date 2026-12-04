@@ -39,14 +39,14 @@ wheel to the robot's **server version** (Desk → system version, then
 
 | robot system | server version | index suffix | bundled libfranka |
 |---|---|---|---|
-| ≥ 4.2.1 | 5 | `by-robot-server-version/5/` | 0.9.1 (DROID's era) |
+| ≥ 4.2.1 | 5 | `by-robot-server-version/5/` | 0.9.2 (server-5 rebuild of the 0.9 line) |
 | ≥ 4.0.0 | 4 | `by-robot-server-version/4/` | 0.8.0 |
 
 ```bash
 cd ~/neodroid
 uv pip install "franky-control==2.1.0" \
   --extra-index-url "https://timschneider42.github.io/franky/whl/by-robot-server-version/5/"
-uv pip list | grep franky        # must end in +libfranka.0.9.1
+uv pip list | grep franky        # must end in +libfranka.0.9.2
 ```
 
 `franky-control` is deliberately **not** a project dependency: its correct
@@ -170,6 +170,7 @@ The observation dict has the same keys as the M0 mock: `observation/joint_positi
 | camera not found / `HardwareFault: camera` | serial wrong, udev, or camera busy | `ZED_Explorer --all`, verify the serials in `artoo.toml`, no other ZED consumer |
 | `pyzed` import error | SDK installed for another Python | rerun `uv run python /usr/local/zed/get_python_api.py` |
 | station refuses to start with a config problem | invalid TOML | the CLI prints every problem; fix `artoo.toml` |
+| client disconnects during the first reset | the reset move blocks longer than the client timeout | raise `Robot(..., timeout=30)`; the station's ping timeout is 60 s by design |
 | port already in use | stale station | `pkill -f 'uv run artoo'` (never run two stations) |
 
 Only one client and one FCI owner at a time. Do not run Polymetis and the

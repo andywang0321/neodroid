@@ -19,8 +19,10 @@ current runbooks in
 ZED RGB8 streams, validated on `bb8` (reset, 15 Hz hold/step, timing telemetry,
 clean shutdown, unchanged client). M2 is in progress: the small-amplitude replay
 A/B is measured and the large-amplitude M2B round is prepared
-([`docs/m2.md`](docs/m2.md)). No recording yet (M4); M3 is scoped but not
-approved or started ([`docs/m3.md`](docs/m3.md)).
+([`docs/m2.md`](docs/m2.md)). M3 tooling is implemented: the real Robotiq 2F-85
+gripper backend is in `artoo`, and the neodroid-side π0.5-DROID runner is the
+standalone [`m3_policy`](../m3_policy/README.md) scratch project
+([`docs/m3.md`](docs/m3.md)); hardware trials are next. No recording yet (M4).
 
 ## Install
 

@@ -67,8 +67,9 @@ PY
 | `docs/contract.md` | the frozen wire contract (transport, messages, manifest, errors) |
 | `docs/m1.md` | M1 scope, hardware facts, design, and acceptance evidence |
 | `docs/m2.md` | M2 replay A/B design and the M2B large-amplitude round |
-| `docs/m3.md` | M3 scope/goal/plan for approval |
-| `docs/archive/` | completed M0 and small-amplitude M2a records |
+| `docs/m3.md` | M3 scope, result, and M4 handoff |
+| `docs/cleanup.md` | post-M3 repo, `bb8`, and `chopper` cleanup |
+| `docs/archive/` | completed M0/M2 records |
 | `packages/neodroid-protocol` | `neodroid_protocol`: types, codec, manifest |
 | `packages/neodroid-artoo` | `artoo`: mock and real station backends |
 | `packages/neodroid-threepio` | `threepio`: client |

@@ -4,8 +4,8 @@ A server/client control package that runs DROID-trained policies on a Franka
 Panda station, replacing the deprecated Polymetis controller with `franky`.
 
 - **`artoo`** — the station server. Runs on the robot PC (`bb8`), owns the
-  hardware, and speaks the wire protocol. M0 ships a **mock station**; the
-  real Franka station lands in M1.
+  hardware, and speaks the wire protocol. M0 shipped the mock station; M1
+  ships the real Franka + ZED station (validated on `bb8`, 2026-12-03).
 - **`threepio`** — the client. Ultra-light (numpy + a WebSocket client). The
   user-facing surface is `Robot.reset()` / `Robot.step(action)`.
 - **`neodroid-protocol`** — the frozen wire contract (stdlib only).
@@ -13,15 +13,17 @@ Panda station, replacing the deprecated Polymetis controller with `franky`.
 The design record lives in [`../design/01-architecture.md`](../design/01-architecture.md).
 The A/B evidence plan lives in [`../validation/`](../validation/).
 
-**Status.** M0: mock-station vertical slice. No hardware, no cameras, no
-recording.
+**Status.** M1 complete: real Franka Panda station through `franky` with two
+ZED RGB8 streams, validated on `bb8` (reset, 15 Hz hold/step, timing telemetry,
+clean shutdown, unchanged client). No recording yet (M4); next is the M2
+Polymetis replay A/B.
 
 ## Install
 
 | you are | run | get |
 |---|---|---|
 | writing a policy | `uv add neodroid-threepio` (or `pip install neodroid-threepio`) | `threepio` + numpy + a WebSocket client; **no** station, `websockets`, `torch`, or `franky` |
-| running a station | use the `artoo` container image (M1); `neodroid-artoo` is not published to PyPI | the station with its pinned hardware stack |
+| running a station | clone the repo on `bb8` and follow [`docs/hardware-deploy.md`](docs/hardware-deploy.md); `neodroid-artoo` is not published to PyPI | the station with its pinned franky/ZED stack |
 | developing this repo | `uv sync --group dev` | all workspace members + dev tools |
 
 Do **not** `uv add neodroid`: that name on PyPI is an unrelated project
@@ -55,6 +57,7 @@ PY
 |---|---|
 | `docs/contract.md` | the frozen wire contract (transport, messages, manifest, errors) |
 | `docs/m0.md` | M0 scope, work packages, acceptance |
+| `docs/m1.md` | M1 scope, hardware facts, design, and acceptance evidence |
 | `packages/neodroid-protocol` | `neodroid_protocol`: types, codec, manifest |
 | `packages/neodroid-artoo` | `artoo`: mock station |
 | `packages/neodroid-threepio` | `threepio`: client |

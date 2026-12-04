@@ -11,12 +11,16 @@ Panda station, replacing the deprecated Polymetis controller with `franky`.
 - **`neodroid-protocol`** — the frozen wire contract (stdlib only).
 
 The design record lives in [`../design/01-architecture.md`](../design/01-architecture.md).
-The A/B evidence plan lives in [`../validation/`](../validation/).
+The A/B evidence plan lives in [`../validation/`](../validation/), with the
+current runbooks in
+[`validation/polymetis_reference/`](../validation/polymetis_reference/).
 
 **Status.** M1 complete: real Franka Panda station through `franky` with two
 ZED RGB8 streams, validated on `bb8` (reset, 15 Hz hold/step, timing telemetry,
-clean shutdown, unchanged client). No recording yet (M4); next is the M2
-Polymetis replay A/B.
+clean shutdown, unchanged client). M2 is in progress: the small-amplitude replay
+A/B is measured and the large-amplitude M2B round is prepared
+([`docs/m2.md`](docs/m2.md)). No recording yet (M4); M3 is scoped but not
+approved or started ([`docs/m3.md`](docs/m3.md)).
 
 ## Install
 
@@ -56,10 +60,12 @@ PY
 | path | contents |
 |---|---|
 | `docs/contract.md` | the frozen wire contract (transport, messages, manifest, errors) |
-| `docs/m0.md` | M0 scope, work packages, acceptance |
 | `docs/m1.md` | M1 scope, hardware facts, design, and acceptance evidence |
+| `docs/m2.md` | M2 replay A/B design and the M2B large-amplitude round |
+| `docs/m3.md` | M3 scope/goal/plan for approval |
+| `docs/archive/` | completed M0 and small-amplitude M2a records |
 | `packages/neodroid-protocol` | `neodroid_protocol`: types, codec, manifest |
-| `packages/neodroid-artoo` | `artoo`: mock station |
+| `packages/neodroid-artoo` | `artoo`: mock and real station backends |
 | `packages/neodroid-threepio` | `threepio`: client |
 | `tests/` | cross-package architecture tests |
 | `scripts/check.sh` | the proving command |

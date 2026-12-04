@@ -19,15 +19,17 @@ PROTOCOL_FORBIDDEN = {"numpy", "websockets", "websocket", "torch", "franky", "ar
 PURE_FORBIDDEN = {"time", "random", "socket", "subprocess"}
 ARTOO_FORBIDDEN = {"threepio"}
 THREEPIO_FORBIDDEN = {"artoo", "websockets", "torch", "franky", "pandas"}
-HARDWARE_SDKS = {"franky", "pyzed"}
+HARDWARE_SDKS = {"franky", "pyzed", "pyrobotiqgripper"}
 HARDWARE_BACKEND_FILES = {
     Path("neodroid-artoo/src/artoo/hardware/franky_arm.py"),
+    Path("neodroid-artoo/src/artoo/hardware/robotiq_gripper.py"),
     Path("neodroid-artoo/src/artoo/cameras/zed.py"),
 }
 CONCRETE_BACKENDS = {
     "artoo.hardware.fake_arm",
     "artoo.hardware.franky_arm",
     "artoo.hardware.null_gripper",
+    "artoo.hardware.robotiq_gripper",
     "artoo.cameras.fake",
     "artoo.cameras.zed",
 }

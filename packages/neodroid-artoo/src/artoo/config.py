@@ -9,11 +9,10 @@ problems in :class:`ConfigLoad` -- never an exception.
 
 from __future__ import annotations
 
-import math
 from collections.abc import Mapping
-from dataclasses import Field, dataclass, field, fields
+from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, TypeGuard
+from typing import Any
 
 import tomllib
 from neodroid_protocol.types import (
@@ -23,6 +22,7 @@ from neodroid_protocol.types import (
 )
 
 from . import droid
+from .config_toml import is_finite_number, is_int, is_positive_finite, read_section
 
 MIN_PORT = 1
 MAX_PORT = 65535
@@ -34,6 +34,10 @@ DEFAULT_PAYLOAD_MASS_KG = 1.1
 DEFAULT_PAYLOAD_COM_M = (0.0, 0.0, 0.057)
 ROBOT_BACKENDS = ("fake", "franky")
 CAMERA_BACKENDS = ("fake", "zed")
+GRIPPER_BACKENDS = ("null", "robotiq")
+MIN_DEVICE_ID = 1
+MAX_DEVICE_ID = 247
+MAX_GRIPPER_REGISTER = 255
 #: The DROID policy keys; the manifest declares exactly the configured cameras.
 POLICY_CAMERA_KEYS = (
     "observation/wrist_image_left",
@@ -58,15 +62,15 @@ def config_problems(config: MockConfig) -> list[str]:
     problems: list[str] = []
     if not isinstance(config.host, str) or not config.host:
         problems.append("host must be a non-empty string")
-    if not _is_int(config.port) or not MIN_PORT <= config.port <= MAX_PORT:
+    if not is_int(config.port) or not MIN_PORT <= config.port <= MAX_PORT:
         problems.append(f"port must be an integer in {MIN_PORT}..{MAX_PORT}, got {config.port!r}")
-    if not _is_positive_finite(config.rate_hz):
+    if not is_positive_finite(config.rate_hz):
         problems.append(f"rate_hz must be finite and positive, got {config.rate_hz!r}")
-    if not _is_int(config.image_width) or config.image_width <= 0:
+    if not is_int(config.image_width) or config.image_width <= 0:
         problems.append(f"image_width must be a positive integer, got {config.image_width!r}")
-    if not _is_int(config.image_height) or config.image_height <= 0:
+    if not is_int(config.image_height) or config.image_height <= 0:
         problems.append(f"image_height must be a positive integer, got {config.image_height!r}")
-    if not _is_positive_finite(config.action_timeout_s):
+    if not is_positive_finite(config.action_timeout_s):
         problems.append(f"action_timeout_s must be finite and positive, got {config.action_timeout_s!r}")
     return problems
 
@@ -111,12 +115,24 @@ def default_cameras() -> dict[str, CameraConfig]:
 
 
 @dataclass(frozen=True)
+class GripperConfig:
+    """``[gripper]``: the gripper backend and its Modbus settings (0 = open)."""
+
+    backend: str = "null"
+    device_id: int = 9
+    com_port: str | None = None
+    speed: int = 150
+    force: int = 100
+
+
+@dataclass(frozen=True)
 class StationConfig:
     """The M1 station configuration; see ``docs/m1.md`` for the TOML schema."""
 
     server: ServerConfig = field(default_factory=ServerConfig)
     robot: RobotConfig = field(default_factory=RobotConfig)
     cameras: Mapping[str, CameraConfig] = field(default_factory=default_cameras)
+    gripper: GripperConfig = field(default_factory=GripperConfig)
 
 
 @dataclass(frozen=True)
@@ -144,11 +160,13 @@ def parse_station_config(raw: Mapping[str, Any]) -> tuple[StationConfig, list[st
     problems: list[str] = []
     if not isinstance(raw, Mapping):
         return StationConfig(), ["config must be a TOML table"]
-    server = _section(ServerConfig, raw.get("server"), "server", problems)
-    robot = _section(RobotConfig, raw.get("robot"), "robot", problems)
+    server = read_section(ServerConfig, raw.get("server"), "server", problems)
+    robot = read_section(RobotConfig, raw.get("robot"), "robot", problems)
     cameras = _parse_cameras(raw.get("cameras"), problems)
-    problems += [f"unknown top-level key {key!r}" for key in sorted(set(raw) - {"server", "robot", "cameras"})]
-    config = StationConfig(server=server, robot=robot, cameras=cameras)
+    gripper = read_section(GripperConfig, raw.get("gripper"), "gripper", problems)
+    known = {"server", "robot", "cameras", "gripper"}
+    problems += [f"unknown top-level key {key!r}" for key in sorted(set(raw) - known)]
+    config = StationConfig(server=server, robot=robot, cameras=cameras, gripper=gripper)
     problems += station_config_problems(config)
     return config, problems
 
@@ -157,7 +175,12 @@ def station_config_problems(config: StationConfig) -> list[str]:
     """Return every reason the station ``config`` cannot serve; empty means valid."""
     if not isinstance(config, StationConfig):
         return ["config must be a StationConfig"]
-    return _server_problems(config.server) + _robot_problems(config.robot) + _camera_problems(config.cameras)
+    return (
+        _server_problems(config.server)
+        + _robot_problems(config.robot)
+        + _camera_problems(config.cameras)
+        + _gripper_problems(config.gripper)
+    )
 
 
 def _server_problems(server: object) -> list[str]:
@@ -166,11 +189,11 @@ def _server_problems(server: object) -> list[str]:
     problems: list[str] = []
     if not isinstance(server.host, str) or not server.host:
         problems.append("server.host must be a non-empty string")
-    if not _is_int(server.port) or not MIN_PORT <= server.port <= MAX_PORT:
+    if not is_int(server.port) or not MIN_PORT <= server.port <= MAX_PORT:
         problems.append(f"server.port must be an integer in {MIN_PORT}..{MAX_PORT}, got {server.port!r}")
-    if not _is_positive_finite(server.rate_hz):
+    if not is_positive_finite(server.rate_hz):
         problems.append(f"server.rate_hz must be finite and positive, got {server.rate_hz!r}")
-    if not _is_positive_finite(server.action_timeout_s):
+    if not is_positive_finite(server.action_timeout_s):
         problems.append(f"server.action_timeout_s must be finite and positive, got {server.action_timeout_s!r}")
     return problems
 
@@ -185,11 +208,11 @@ def _robot_problems(robot: object) -> list[str]:
         problems.append("robot.ip must be a non-empty string")
     if not isinstance(robot.reset_on_start, bool):
         problems.append("robot.reset_on_start must be a boolean")
-    if not _is_positive_finite(robot.reset_relative_dynamics) or robot.reset_relative_dynamics > 1.0:
+    if not is_positive_finite(robot.reset_relative_dynamics) or robot.reset_relative_dynamics > 1.0:
         problems.append("robot.reset_relative_dynamics must be finite and in (0, 1]")
-    if not (_is_finite_number(robot.payload_mass_kg) and robot.payload_mass_kg >= 0):
+    if not (is_finite_number(robot.payload_mass_kg) and robot.payload_mass_kg >= 0):
         problems.append("robot.payload_mass_kg must be finite and non-negative")
-    if len(robot.payload_com_m) != 3 or not all(_is_finite_number(value) for value in robot.payload_com_m):
+    if len(robot.payload_com_m) != 3 or not all(is_finite_number(value) for value in robot.payload_com_m):
         problems.append("robot.payload_com_m must be three finite numbers")
     problems += [f"robot.{problem}" for problem in droid.reset_joints_problems(robot.reset_joints)]
     return problems
@@ -210,12 +233,31 @@ def _camera_problems(cameras: object) -> list[str]:
             continue
         if camera.backend not in CAMERA_BACKENDS:
             problems.append(f"cameras.{key}.backend must be one of {list(CAMERA_BACKENDS)}, got {camera.backend!r}")
-        if not _is_int(camera.serial) or camera.serial < 0:
+        if not is_int(camera.serial) or camera.serial < 0:
             problems.append(f"cameras.{key}.serial must be a non-negative integer, got {camera.serial!r}")
         for name in ("width", "height"):
             value = getattr(camera, name)
-            if not _is_int(value) or value <= 0:
+            if not is_int(value) or value <= 0:
                 problems.append(f"cameras.{key}.{name} must be a positive integer, got {value!r}")
+    return problems
+
+
+def _gripper_problems(gripper: object) -> list[str]:
+    if not isinstance(gripper, GripperConfig):
+        return ["gripper must be a [gripper] table"]
+    problems: list[str] = []
+    if gripper.backend not in GRIPPER_BACKENDS:
+        problems.append(f"gripper.backend must be one of {list(GRIPPER_BACKENDS)}, got {gripper.backend!r}")
+    if not is_int(gripper.device_id) or not MIN_DEVICE_ID <= gripper.device_id <= MAX_DEVICE_ID:
+        problems.append(
+            f"gripper.device_id must be an integer in {MIN_DEVICE_ID}..{MAX_DEVICE_ID}, got {gripper.device_id!r}"
+        )
+    if gripper.com_port is not None and (not isinstance(gripper.com_port, str) or not gripper.com_port):
+        problems.append(f"gripper.com_port must be None or a non-empty string, got {gripper.com_port!r}")
+    for name in ("speed", "force"):
+        value = getattr(gripper, name)
+        if not is_int(value) or not 0 <= value <= MAX_GRIPPER_REGISTER:
+            problems.append(f"gripper.{name} must be an integer in 0..{MAX_GRIPPER_REGISTER}, got {value!r}")
     return problems
 
 
@@ -230,65 +272,5 @@ def _parse_cameras(raw: object, problems: list[str]) -> dict[str, CameraConfig]:
         if not isinstance(key, str) or key not in POLICY_CAMERA_KEYS:
             problems.append(f"unknown camera key {key!r}; expected one of {list(POLICY_CAMERA_KEYS)}")
             continue
-        cameras[key] = _section(CameraConfig, entry, f"cameras.{key}", problems)
+        cameras[key] = read_section(CameraConfig, entry, f"cameras.{key}", problems)
     return cameras
-
-
-def _section(cls: type[Any], table: object, label: str, problems: list[str]) -> Any:
-    """Build one config dataclass from an optional TOML table, collecting problems."""
-    if table is None:
-        return cls()
-    if not isinstance(table, Mapping):
-        problems.append(f"{label} must be a TOML table")
-        return cls()
-    names = {section_field.name for section_field in fields(cls)}
-    values: dict[str, Any] = {}
-    for section_field in fields(cls):
-        if section_field.name not in table:
-            continue
-        value, problem = _coerce(section_field, table[section_field.name], f"{label}.{section_field.name}")
-        if problem is not None:
-            problems.append(problem)
-        else:
-            values[section_field.name] = value
-    problems.extend(f"unknown key {label}.{key}" for key in sorted(set(table) - names))
-    return cls(**values)
-
-
-def _coerce(section_field: Field[Any], value: object, where: str) -> tuple[Any, str | None]:
-    """Check one TOML value against the dataclass field default's type."""
-    default = section_field.default
-    if isinstance(default, bool):
-        return (value, None) if isinstance(value, bool) else (None, f"{where} must be a boolean")
-    if isinstance(default, int):
-        return (value, None) if _is_int(value) else (None, f"{where} must be an integer")
-    if isinstance(default, float):
-        return (float(value), None) if _is_finite_number(value) else (None, f"{where} must be a finite number")
-    if isinstance(default, str):
-        return (value, None) if isinstance(value, str) else (None, f"{where} must be a string")
-    if isinstance(default, tuple):
-        return _float_tuple(value, len(default), where)
-    return value, None
-
-
-def _float_tuple(value: object, size: int, where: str) -> tuple[Any, str | None]:
-    if not isinstance(value, (list, tuple)) or len(value) != size:
-        return None, f"{where} must be {size} finite numbers"
-    items: list[float] = []
-    for item in value:
-        if not _is_finite_number(item):
-            return None, f"{where} must be {size} finite numbers"
-        items.append(float(item))
-    return tuple(items), None
-
-
-def _is_int(value: object) -> bool:
-    return isinstance(value, int) and not isinstance(value, bool)
-
-
-def _is_finite_number(value: object) -> TypeGuard[int | float]:
-    return not isinstance(value, bool) and isinstance(value, (int, float)) and math.isfinite(value)
-
-
-def _is_positive_finite(value: object) -> bool:
-    return _is_finite_number(value) and value > 0

@@ -11,6 +11,7 @@ from artoo import droid
 from artoo.config import (
     POLICY_CAMERA_KEYS,
     CameraConfig,
+    GripperConfig,
     RobotConfig,
     ServerConfig,
     StationConfig,
@@ -76,6 +77,7 @@ class TestExampleConfig(unittest.TestCase):
         self.assertEqual(tuple(config.cameras), POLICY_CAMERA_KEYS)
         for camera in config.cameras.values():
             self.assertEqual((camera.backend, camera.width, camera.height), ("fake", 320, 180))
+        self.assertEqual(config.gripper.backend, "null")
 
 
 class TestLoadConfig(TempConfigCase):
@@ -107,6 +109,7 @@ class TestLoadConfig(TempConfigCase):
         self.assertEqual(config.robot.payload_com_m, (0.0, 0.0, 0.057))
         self.assertEqual(tuple(config.cameras), POLICY_CAMERA_KEYS)
         self.assertEqual({camera.backend for camera in config.cameras.values()}, {"zed"})
+        self.assertEqual(config.gripper, GripperConfig())
 
     def test_missing_file_is_a_problem_value(self) -> None:
         loaded = load_config(self.directory / "absent.toml")
@@ -144,6 +147,14 @@ class TestLoadConfig(TempConfigCase):
     def test_empty_cameras_table_is_reported(self) -> None:
         loaded = load_config(self.write("[cameras]\n"))
         self.assertTrue(any("at least one camera" in problem for problem in loaded.problems), loaded.problems)
+
+    def test_gripper_type_errors_are_reported(self) -> None:
+        text = '[gripper]\nbackend = "robotiq"\ndevice_id = "9"\nspeed = "fast"\ncom_port = 5\n'
+        loaded = load_config(self.write(text))
+        for needle in ("gripper.device_id must be an integer", "gripper.speed must be an integer"):
+            self.assertTrue(any(needle in problem for problem in loaded.problems), loaded.problems)
+        port_problem = "gripper.com_port must be a string"
+        self.assertTrue(any(port_problem in problem for problem in loaded.problems), loaded.problems)
 
 
 class TestValidation(unittest.TestCase):
@@ -200,6 +211,57 @@ class TestValidation(unittest.TestCase):
 
     def test_not_a_station_config_is_a_problem_value(self) -> None:
         self.assertEqual(station_config_problems({}), ["config must be a StationConfig"])  # type: ignore[arg-type]
+
+
+class TestGripperConfig(unittest.TestCase):
+    def assert_problem(self, config: StationConfig, needle: str) -> None:
+        problems = station_config_problems(config)
+        self.assertTrue(any(needle in problem for problem in problems), problems)
+
+    def test_gripper_defaults_are_the_null_backend(self) -> None:
+        config, problems = parse_station_config({})
+        self.assertEqual(problems, [])
+        self.assertEqual(config.gripper, GripperConfig())
+        self.assertEqual((config.gripper.backend, config.gripper.device_id), ("null", 9))
+        self.assertEqual((config.gripper.com_port, config.gripper.speed, config.gripper.force), (None, 150, 100))
+
+    def test_robotiq_gripper_table_parses_and_validates(self) -> None:
+        config, problems = parse_station_config(
+            {
+                "gripper": {
+                    "backend": "robotiq",
+                    "device_id": 12,
+                    "com_port": "/dev/ttyUSB0",
+                    "speed": 200,
+                    "force": 50,
+                }
+            }
+        )
+        self.assertEqual(problems, [])
+        self.assertEqual(
+            config.gripper,
+            GripperConfig(backend="robotiq", device_id=12, com_port="/dev/ttyUSB0", speed=200, force=50),
+        )
+
+    def test_unknown_gripper_key_is_reported(self) -> None:
+        _, problems = parse_station_config({"gripper": {"mystery": 1}})
+        self.assertTrue(any("unknown key gripper.mystery" in problem for problem in problems), problems)
+
+    def test_bad_gripper_values_are_reported(self) -> None:
+        base = station_config()
+        for gripper, needle in (
+            (replace(base.gripper, backend="nope"), "gripper.backend"),
+            (replace(base.gripper, device_id=0), "gripper.device_id"),
+            (replace(base.gripper, device_id=248), "gripper.device_id"),
+            (replace(base.gripper, speed=-1), "gripper.speed"),
+            (replace(base.gripper, speed=256), "gripper.speed"),
+            (replace(base.gripper, force=-1), "gripper.force"),
+            (replace(base.gripper, force=256), "gripper.force"),
+            (replace(base.gripper, com_port=""), "gripper.com_port"),
+            (replace(base.gripper, com_port=5), "gripper.com_port"),  # type: ignore[arg-type]
+        ):
+            with self.subTest(needle=needle):
+                self.assert_problem(replace(base, gripper=gripper), needle)
 
 
 class TestDefaultsHelpers(unittest.TestCase):

@@ -113,6 +113,10 @@ ls -l /dev/robotiq
 Then use `/dev/robotiq` everywhere:
 
 ```bash
+# preferred: read the exact [gripper] settings from artoo.toml
+.venv/bin/python scripts/gripper_check.py --yes --config artoo.toml
+
+# or override the path explicitly
 .venv/bin/python scripts/gripper_check.py --yes --com-port /dev/robotiq --device-id 9
 ```
 

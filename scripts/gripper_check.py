@@ -7,6 +7,7 @@ and every normalized reading, and exits 0 only if the cycles track their
 commands. Run on `bb8`, e-stop in hand, workspace clear around the fingers.
 
     .venv/bin/python scripts/gripper_check.py --yes
+    .venv/bin/python scripts/gripper_check.py --yes --config artoo.toml
     .venv/bin/python scripts/gripper_check.py --yes --com-port /dev/ttyUSB0 --device-id 9
 """
 
@@ -18,6 +19,7 @@ import sys
 import time
 from typing import Any, Optional
 
+from artoo.config import load_config
 from artoo.hardware.contract import HardwareFault
 from artoo.hardware.robotiq_gripper import RobotiqGripper
 
@@ -70,12 +72,36 @@ def _checks(samples: list[dict[str, Any]]) -> dict[str, bool]:
     }
 
 
+def _settings(args: argparse.Namespace) -> tuple[dict[str, Any], Optional[str]]:
+    """Resolve the gripper settings from ``--config`` and explicit overrides."""
+    settings: dict[str, Any] = {"device_id": 9, "com_port": None, "speed": 150, "force": 100}
+    if args.config is not None:
+        loaded = load_config(args.config)
+        if loaded.problems or loaded.config is None:
+            return settings, f"invalid config {args.config}: {'; '.join(loaded.problems)}"
+        gripper = loaded.config.gripper
+        if gripper.backend != "robotiq":
+            return settings, f"gripper.backend is {gripper.backend!r}; set it to 'robotiq'"
+        settings.update(
+            device_id=gripper.device_id,
+            com_port=gripper.com_port,
+            speed=gripper.speed,
+            force=gripper.force,
+        )
+    for key in ("device_id", "com_port", "speed", "force"):
+        value = getattr(args, key)
+        if value is not None:
+            settings[key] = value
+    return settings, None
+
+
 def main(argv: Optional[list[str]] = None) -> int:
     parser = argparse.ArgumentParser(description="Robotiq 2F-85 hardware acceptance check")
-    parser.add_argument("--device-id", type=int, default=9, help="Robotiq Modbus device id")
-    parser.add_argument("--com-port", default=None, help="/dev/ttyUSB0; omit to auto-detect")
-    parser.add_argument("--speed", type=int, default=150, help="0..255, higher = faster")
-    parser.add_argument("--force", type=int, default=100, help="0..255, higher = harder")
+    parser.add_argument("--config", default=None, help="artoo.toml; use its [gripper] settings")
+    parser.add_argument("--device-id", type=int, default=None, help="override the Modbus device id")
+    parser.add_argument("--com-port", default=None, help="override the serial path")
+    parser.add_argument("--speed", type=int, default=None, help="override 0..255 speed")
+    parser.add_argument("--force", type=int, default=None, help="override 0..255 force")
     parser.add_argument("--cycles", type=int, default=3, help="open/close cycles")
     parser.add_argument("--yes", action="store_true", help="skip the safety confirmation")
     args = parser.parse_args(argv)
@@ -85,12 +111,9 @@ def main(argv: Optional[list[str]] = None) -> int:
         if input("Type YES to move the gripper: ").strip() != "YES":
             return _report(False, error="operator did not confirm")
 
-    settings = {
-        "device_id": args.device_id,
-        "com_port": args.com_port,
-        "speed": args.speed,
-        "force": args.force,
-    }
+    settings, problem = _settings(args)
+    if problem is not None:
+        return _report(False, error=problem, settings=settings)
     gripper = RobotiqGripper(**settings)
     try:
         fault = gripper.connect()

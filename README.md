@@ -20,10 +20,12 @@ ZED RGB8 streams, validated on `bb8` (reset, 15 Hz hold/step, timing telemetry,
 clean shutdown, unchanged client). M2 is complete: the M2B target-tracking
 replay passes (smooth clean; step with one documented target-saturation tick),
 with velocity replay kept as a stress test and torque parity unmeasured
-([`docs/m2.md`](docs/m2.md)). M3 tooling is implemented: the real Robotiq 2F-85
-gripper backend is in `artoo`, and the neodroid-side π0.5-DROID runner is the
-standalone [`m3_policy`](../m3_policy/README.md) scratch project
-([`docs/m3.md`](docs/m3.md)); hardware trials are next. No recording yet (M4).
+([`docs/m2.md`](docs/m2.md)). M3 is complete: the Robotiq gripper backend is in
+`artoo`, the neodroid-side π0.5-DROID runner and DROID camera bridge are in the
+standalone [`m3_policy`](../m3_policy/README.md) scratch project, and the
+operator's pilot showed both stacks succeeding on a block and failing similarly
+on a tomato ([`docs/m3.md`](docs/m3.md)). M4 (recording, lifecycle, packaging)
+is next; no recording yet.
 
 ## Install
 

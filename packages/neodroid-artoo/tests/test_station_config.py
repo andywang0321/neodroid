@@ -7,6 +7,7 @@ import unittest
 from dataclasses import replace
 from pathlib import Path
 
+from artoo import droid
 from artoo.config import (
     POLICY_CAMERA_KEYS,
     CameraConfig,
@@ -210,6 +211,17 @@ class TestDefaultsHelpers(unittest.TestCase):
     def test_robot_defaults_record_payload_provenance(self) -> None:
         robot = RobotConfig()
         self.assertEqual((robot.payload_mass_kg, robot.payload_com_m), (1.1, (0.0, 0.0, 0.057)))
+
+
+class TestResetJoints(unittest.TestCase):
+    def test_optional_position_mode_reset_pose_is_validated(self) -> None:
+        good, problems = parse_station_config({"robot": {"reset_joints": list(droid.RESET_JOINTS)}})
+        self.assertEqual(problems, [])
+        self.assertEqual(tuple(good.robot.reset_joints), tuple(float(x) for x in droid.RESET_JOINTS))
+        _, wrong_length = parse_station_config({"robot": {"reset_joints": [0.0] * 6}})
+        _, out_of_limits = parse_station_config({"robot": {"reset_joints": [9.0] * 7}})
+        self.assertTrue(any("reset_joints" in problem for problem in wrong_length))
+        self.assertTrue(any("reset_joints" in problem for problem in out_of_limits))
 
 
 if __name__ == "__main__":

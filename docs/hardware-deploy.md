@@ -76,7 +76,9 @@ version `N`.
 ```bash
 cd ~/neodroid
 uv sync --group dev                    # creates .venv and installs the workspace
+uv pip install requests pip            # the ZED setup script needs both in the venv
 .venv/bin/python /usr/local/zed/get_python_api.py
+rm -f pyzed-*.whl                      # the SDK script downloads the wheel into the cwd
 .venv/bin/python -c "import pyzed.sl as sl; print(sl.Camera.get_sdk_version())"
 ```
 
@@ -174,7 +176,8 @@ The observation dict has the same keys as the M0 mock: `observation/joint_positi
 | reflex (`ControlException: ... reflex`) | collision threshold or joint limit | clear in Desk, keep the workspace clear, re-run `hardware_check.py` |
 | `ModuleNotFoundError: franky` | wrong environment | `uv pip list \| grep franky`; `uv sync` |
 | camera not found / `HardwareFault: camera` | serial wrong, udev, or camera busy | `ZED_Explorer --all`, verify the serials in `artoo.toml`, no other ZED consumer |
-| `pyzed` import error | SDK installed for another Python | rerun `uv run python /usr/local/zed/get_python_api.py` |
+| `pyzed` import error | SDK installed for another Python | rerun `.venv/bin/python /usr/local/zed/get_python_api.py` |
+| ZED setup script: `No module named 'requests'` or `No module named pip` | the venv has neither | `uv pip install requests pip`, then rerun the script (2026-12-03 session) |
 | station refuses to start with a config problem | invalid TOML | the CLI prints every problem; fix `artoo.toml` |
 | client disconnects during the first reset | the reset move blocks longer than the client timeout | `Robot(..., timeout=30)`; the station's ping timeout is 60 s by design |
 | reset is very slow | `robot.reset_relative_dynamics` too small | it is an absolute fraction (the robot dynamics layer is pinned to 1.0); raise it toward 0.25 in `artoo.toml` |

@@ -110,15 +110,18 @@ def _step(arm: ArmPort, step_rad: float) -> dict[str, Any]:
     target = q0.copy()
     target[0] = np.clip(target[0] + step_rad, droid.JOINT_LIMITS[0, 0], droid.JOINT_LIMITS[0, 1])
     q_after_step = q0.copy()
+    next_t = time.monotonic()
     for tick in range(int(2.0 * RATE_HZ)):
         goal = target if tick < RATE_HZ else q0
         fault = _fault(arm.set_target(goal), "step target")
         if fault is not None:
             raise RuntimeError(fault.message)
         state = _read(arm)
+        if state.error_code != 0:
+            raise RuntimeError(f"robot fault during step: {state.error_message}")
         if tick == RATE_HZ - 1:
             q_after_step = state.q.copy()
-        _pace(time.monotonic())
+        next_t = _pace(next_t)
     q_end = _read(arm).q
     return {
         "step_rad": float(step_rad),

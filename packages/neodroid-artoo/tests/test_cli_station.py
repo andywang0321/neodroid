@@ -21,11 +21,12 @@ from unittest import mock
 import websockets
 from artoo import cli
 from artoo.config import POLICY_CAMERA_KEYS, CameraConfig, GripperConfig, RobotConfig
-from artoo.factory import build_ports
+from artoo.factory import build_ports, close_ports, connect_ports
 from artoo.manifest import station_manifest_dict
 from neodroid_protocol import dumps
 from neodroid_protocol.manifest import manifest_from_dict, validate_manifest
 
+from tests.cli_helpers import _assert_missing_backend_fault
 from tests.doubles import local_ports, station_config
 from tests.support import free_port, hello_message, read_observation, receive_message
 
@@ -104,15 +105,11 @@ class TestMainConfigHandling(TempConfigCase):
         self.assertEqual(code, cli.EXIT_CONFIG)
         self.assertIn("robot.backend", stderr)
 
-    def test_missing_backend_module_is_a_clear_startup_error(self) -> None:
+    def test_missing_backend_module_becomes_a_retryable_fault(self) -> None:
         path = self.config_file(robot="franky")
-        error = ImportError("No module named 'artoo.hardware.franky_arm'")
-        stderr = io.StringIO()
-        with mock.patch("artoo.factory.importlib.import_module", side_effect=error), redirect_stderr(stderr):
-            code = cli.main(["--config", str(path)])
-        self.assertEqual(code, cli.EXIT_STARTUP)
-        self.assertIn("unavailable", stderr.getvalue())
-        self.assertIn("franky_arm", stderr.getvalue())
+        loaded = cli._load_station_config(Namespace(config=str(path), reset_joints=None))  # type: ignore[arg-type]
+        self.assertNotIsInstance(loaded, list)
+        _assert_missing_backend_fault(self, loaded)
 
 
 class TestFactory(unittest.TestCase):
@@ -182,9 +179,9 @@ class TestFactory(unittest.TestCase):
         self.assertEqual(result.problems, ())
         assert result.ports is not None
         try:
-            self.assertEqual(cli.connect_ports(result.ports), [])
+            self.assertEqual(connect_ports(result.ports), [])
         finally:
-            cli.close_ports(result.ports)
+            close_ports(result.ports)
 
 
 class TestResetJointsOverride(unittest.TestCase):

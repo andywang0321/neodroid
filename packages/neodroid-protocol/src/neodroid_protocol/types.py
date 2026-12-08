@@ -82,6 +82,7 @@ class ErrorCode(str, Enum):
     INVALID_ACTION = "invalid_action"
     ACTION_TIMEOUT = "action_timeout"
     INTERNAL = "internal"
+    HARDWARE_FAULT = "hardware_fault"
     CLOSED = "closed"
 
 

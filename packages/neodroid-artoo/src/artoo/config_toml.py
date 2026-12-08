@@ -72,7 +72,18 @@ def _coerce_optional(section_field: Field[Any], value: object, where: str) -> tu
     """A ``None`` default carries its optional type in the annotation, not the value."""
     if section_field.type in ("str | None", "Optional[str]"):
         return (value, None) if isinstance(value, str) else (None, f"{where} must be a string")
+    if "tuple[float" in section_field.type or "Tuple[float" in section_field.type:
+        return _finite_tuple(value, where)
     return value, None
+
+
+def _finite_tuple(value: object, where: str) -> tuple[Any, str | None]:
+    """Read an optional sequence of finite numbers; the section validates its size."""
+    if not isinstance(value, (list, tuple)) or not value:
+        return None, f"{where} must be a non-empty array of finite numbers"
+    if not all(is_finite_number(item) for item in value):
+        return None, f"{where} must be a non-empty array of finite numbers"
+    return tuple(float(item) for item in value), None
 
 
 def _float_tuple(value: object, size: int, where: str) -> tuple[Any, str | None]:

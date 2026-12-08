@@ -7,6 +7,10 @@ contract must not change when the real Franka station lands.
 Anything not written here is an implementation decision. If an implementer
 needs to change this file, they report it to the lead instead of changing it.
 
+**Additive M4 changes (2026-12):** `hardware_fault` (recoverable) and the
+optional `spec_response.data.lifecycle` object. No existing message, field, or
+timing rule changed; a v1.0 client still connects and runs.
+
 ---
 
 ## 1. Transport
@@ -161,8 +165,15 @@ replace an observation.
  "data": {"control_rate_hz": 15.0, "achieved_rate_hz": 14.97,
           "n_ticks": 120, "late_actions": 1, "action_normalizations": 0,
           "tick_jitter_ms": 1.4,
+          "lifecycle": {"state": "active", "warm_count": 1, "close_count": 0,
+                        "park_count": 0, "last_warm_s": 2.4,
+                        "last_park_s": null, "last_error": null},
           "build": {"artoo": "0.1.0", "protocol": "1.0"}}}
 ```
+
+`lifecycle` is additive (M4): `state` is one of `boot`, `warming`, `ready`,
+`active`, `idle`, `fault`, `closing`; the counters and timings are station
+diagnostics. A client that does not know the object ignores it.
 
 ### `error`
 
@@ -171,8 +182,15 @@ replace an observation.
 ```
 
 The server sends `error` and then closes the connection. A client must treat
-`recoverable: false` as terminal. The WebSocket close code is a normal `1000`;
-the error code is in the message, not in the close frame.
+`recoverable: false` as terminal; `recoverable: true` means the client may
+reconnect and retry (for example `hardware_fault` after the bench is fixed).
+The WebSocket close code is a normal `1000`; the error code is in the message,
+not in the close frame.
+
+M4 adds one recoverable code, `hardware_fault`, and the additive
+`spec_response.data.lifecycle` object. Existing messages, fields, and their
+semantics are unchanged; a 1.0 client that sees an unknown error code maps it
+to its generic station error.
 
 A non-finite number in a JSON message is rejected by the codec and reported as
 `protocol`, not `invalid_action`, because it cannot reach the action parser.
@@ -254,7 +272,10 @@ error.
 
 ## 7. Timing and late actions
 
-The station owns the cadence.
+The station owns the cadence. The hardware is warmed on demand: the
+handshake (`hello`/`welcome`) is answered before the station is warm, and the
+first `reset` may wait for the lifecycle to acquire the hardware. Clients use a
+bounded readiness timeout for that wait (see `threepio.Robot`).
 
 - After `reset`, the station sets `t0 = now` and the tick counter to `0`.
 - Step request `k` (1-based after reset) has deadline
@@ -287,6 +308,7 @@ The station owns the cadence.
 | `invalid_action` | action is not a list of 8 numbers (wrong length or type) | false |
 | `action_timeout` | no request within the hard timeout | false |
 | `internal` | station bug | false |
+| `hardware_fault` | arm, camera, or gripper unavailable/failed (retryable) | true |
 | `closed` | station is shutting down | false |
 
 Client exception mapping (implemented in `threepio`):
@@ -296,7 +318,7 @@ Client exception mapping (implemented in `threepio`):
 | `session_busy` | `SessionBusy` |
 | `api_version`, `protocol`, `invalid_action` | `ProtocolError` |
 | `action_timeout` | `ActionTimeout` |
-| `internal`, `closed`, unknown | `StationError` |
+| `internal`, `hardware_fault`, `closed`, unknown | `StationError` |
 
 ---
 
@@ -306,9 +328,12 @@ Client exception mapping (implemented in `threepio`):
 2. Client sends `hello`. Server checks `api_version` major == `1`; replies
    `welcome` with the manifest, or `error`.
 3. Client may send `reset` (recommended first request) and `step` requests.
+   With the M4 lifecycle station, the hardware may still be warming; `reset`
+   waits for it and returns `hardware_fault` if the warm fails.
 4. Client sends `close`; server replies `closed` and closes.
-5. If the client disappears, the server drops the session and returns to
-   "waiting for a client". In M0 the mock has no hardware to release.
+5. If the client disappears, the server drops the session, parks and keeps the
+   hardware warm for the configured idle grace, then releases it and returns to
+   "waiting for a client". The M0 mock has no hardware to release.
 
 Only one client may own a session. A second connection receives
 `session_busy` and is closed immediately.
@@ -408,6 +433,9 @@ def validate_manifest(manifest: Manifest) -> list[str]: ...  # [] means valid
 - an invalid action closes with `invalid_action`;
 - a client that stops sending triggers `action_timeout`;
 - spec response fields are present and finite.
+- the lifecycle station answers `hello` before the hardware is warm, returns a
+  retryable `hardware_fault` when warm fails, parks/pauses after a session, and
+  closes after the idle grace (fake ports and a fake clock).
 
 `threepio`
 - manifest validation rejects a bad manifest;

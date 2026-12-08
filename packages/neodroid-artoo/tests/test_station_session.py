@@ -27,11 +27,6 @@ from tests.doubles import local_ports, station_config
 from tests.support import free_port, hello_message, read_observation, receive_message
 
 ZERO_ACTION = [0.0] * 8
-OBSERVATION_KEYS = [
-    "observation/joint_position",
-    "observation/joint_velocity",
-    "observation/gripper_position",
-]
 
 
 class StationSessionCase(unittest.IsolatedAsyncioTestCase):
@@ -84,11 +79,11 @@ class StationSessionCase(unittest.IsolatedAsyncioTestCase):
         await websocket.send(dumps({"type": "spec", "seq": seq}))
         return await receive_message(websocket)
 
-    async def expect_error(self, websocket: ClientConnection, code: str) -> dict[str, Any]:
+    async def expect_error(self, websocket: ClientConnection, code: str, recoverable: bool = False) -> dict[str, Any]:
         message = await receive_message(websocket)
         self.assertEqual(message["type"], "error")
         self.assertEqual(message["code"], code)
-        self.assertFalse(message["recoverable"])
+        self.assertEqual(message["recoverable"], recoverable)
         with self.assertRaises(ConnectionClosed):
             await websocket.recv()
         return message
@@ -102,7 +97,10 @@ class TestReset(StationSessionCase):
         self.assertEqual(observation.data["tick"], 0)
         self.assertIsNone(observation.data["prev_action"])
         self.assertEqual(observation.data["dt_ns"], 0)
-        self.assertEqual(list(observation.data["values"]), OBSERVATION_KEYS)
+        self.assertEqual(
+            list(observation.data["values"]),
+            ["observation/joint_position", "observation/joint_velocity", "observation/gripper_position"],
+        )
         self.assertEqual(
             observation.data["values"]["observation/joint_position"],
             [float(value) for value in droid.RESET_JOINTS],
@@ -134,12 +132,12 @@ class TestReset(StationSessionCase):
         self.assertTrue(np.allclose(arm.moves[0][0], droid.RESET_JOINTS))
         self.assertEqual(self.ports.gripper.commands, [0.0])
 
-    async def test_reset_fault_maps_to_internal(self) -> None:
+    async def test_reset_fault_maps_to_hardware_fault(self) -> None:
         websocket = await self.connect()
         await self.hello(websocket)
         self.ports.arm.faults["recover"] = HardwareFault("reflex", "robot needs recovery")
         await websocket.send(dumps({"type": "reset", "seq": 0}))
-        message = await self.expect_error(websocket, "internal")
+        message = await self.expect_error(websocket, "hardware_fault", recoverable=True)
         self.assertIn("robot needs recovery", message["message"])
 
 
@@ -199,7 +197,7 @@ class TestStep(StationSessionCase):
         await self.reset(websocket)
         self.ports.arm.error_code = 1
         await websocket.send(dumps({"type": "step", "seq": 1, "action": ZERO_ACTION}))
-        message = await self.expect_error(websocket, "internal")
+        message = await self.expect_error(websocket, "hardware_fault", recoverable=True)
         self.assertIn("reflex", message["message"])
 
     async def test_arm_command_fault_ends_the_session(self) -> None:
@@ -208,7 +206,7 @@ class TestStep(StationSessionCase):
         await self.reset(websocket)
         self.ports.arm.faults["set_target"] = HardwareFault("command", "servo down")
         await websocket.send(dumps({"type": "step", "seq": 1, "action": ZERO_ACTION}))
-        message = await self.expect_error(websocket, "internal")
+        message = await self.expect_error(websocket, "hardware_fault", recoverable=True)
         self.assertIn("servo down", message["message"])
 
     async def test_camera_frame_mismatch_ends_the_session(self) -> None:
@@ -216,7 +214,7 @@ class TestStep(StationSessionCase):
         await self.hello(websocket)
         self.ports.cameras["observation/wrist_image_left"].frame_shape = (10, 10, 3)
         await websocket.send(dumps({"type": "reset", "seq": 0}))
-        message = await self.expect_error(websocket, "internal")
+        message = await self.expect_error(websocket, "hardware_fault", recoverable=True)
         self.assertIn("frame shape", message["message"])
 
 
@@ -238,6 +236,7 @@ class TestSpec(StationSessionCase):
                 "late_actions",
                 "action_normalizations",
                 "tick_jitter_ms",
+                "lifecycle",
                 "build",
             },
         )

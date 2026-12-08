@@ -150,11 +150,19 @@ class ArmPort(Protocol):
 
 
 class CameraPort(Protocol):
-    """One RGB8 stream; ``read`` returns the freshest frame."""
+    """One RGB8 stream; ``read`` returns the freshest frame.
+
+    ``pause`` stops grabbing while keeping the SDK open (best effort);
+    ``resume`` restarts grabbing before the next session. Both are idempotent.
+    """
 
     def open(self) -> HardwareFault | None: ...
 
     def read(self) -> CameraFrame | HardwareFault: ...
+
+    def pause(self) -> None: ...
+
+    def resume(self) -> None: ...
 
     def close(self) -> None: ...
 

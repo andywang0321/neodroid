@@ -7,6 +7,7 @@ Wire details live in ``neodroid_protocol``; observation assembly lives in
 from __future__ import annotations
 
 import math
+import time
 from collections.abc import Mapping
 from typing import Any
 
@@ -17,13 +18,14 @@ from neodroid_protocol.types import API_VERSION, DEFAULT_PORT, DEFAULT_RATE_HZ, 
 from ._observation import assemble_observation, parse_observation
 from ._version import __version__
 from .droid import action_from
-from .exceptions import Disconnected, ProtocolError, ThreepioError, error_from_message
+from .exceptions import ActionTimeout, Disconnected, ProtocolError, StationError, ThreepioError, error_from_message
 from .manifest import manifest_from_welcome
 from .transport import WebSocketTransport
 
 CLIENT_NAME = "threepio"
 DEFAULT_IMAGE_SIZE = (320, 180)
 DEFAULT_TIMEOUT_S = 5.0
+DEFAULT_READINESS_TIMEOUT_S = 30.0
 
 
 class Robot:
@@ -36,9 +38,14 @@ class Robot:
         rate: float = DEFAULT_RATE_HZ,
         image_size: tuple[int, int] | None = None,
         timeout: float = DEFAULT_TIMEOUT_S,
+        readiness_timeout: float = DEFAULT_READINESS_TIMEOUT_S,
     ) -> None:
         width, height = _image_size(image_size)
         _check_rate(rate)
+        _check_timeout(timeout, "timeout")
+        _check_timeout(readiness_timeout, "readiness_timeout")
+        self._timeout = float(timeout)
+        self._readiness_timeout = float(readiness_timeout)
         self._next_seq = 0
         self._warnings: list[str] = []
         self._closed = False
@@ -66,8 +73,33 @@ class Robot:
         return warnings
 
     def reset(self) -> dict[str, Any]:
-        """Reset the station and return the tick-zero observation."""
-        return self._exchange("reset", None)
+        """Reset the station and return the tick-zero observation.
+
+        Uses the readiness timeout: the first reset may have to wait for a cold
+        or idle station to warm its hardware.
+        """
+        return self._exchange("reset", None, timeout_s=self._readiness_timeout)
+
+    def wait_ready(self, timeout_s: float | None = None) -> str:
+        """Wait until the station lifecycle is warm; return its state.
+
+        Returns ``"ready"`` for stations that predate the lifecycle block.
+        """
+        remaining = self._readiness_timeout if timeout_s is None else timeout_s
+        _check_timeout(remaining, "timeout_s")
+        deadline = time.monotonic() + remaining
+        state = "ready"
+        while time.monotonic() < deadline:
+            raw = self.spec().get("lifecycle")
+            lifecycle: Mapping[str, Any] = raw if isinstance(raw, Mapping) else {}
+            state = lifecycle.get("state", "ready")
+            if state == "fault":
+                detail = lifecycle.get("last_error") or "station hardware fault"
+                raise StationError("hardware_fault", str(detail), recoverable=True)
+            if state in ("ready", "idle", "active"):
+                return str(state)
+            time.sleep(0.05)
+        raise ActionTimeout(f"the station did not become ready within {remaining:g} s (state {state!r})")
 
     def step(self, action: object = None) -> dict[str, Any]:
         """Send one action (or ``None`` to hold) and return the next observation."""
@@ -98,13 +130,18 @@ class Robot:
     def __exit__(self, *exc_info: object) -> None:
         self.close()
 
-    def _exchange(self, kind: str, action: np.ndarray | None) -> dict[str, Any]:
+    def _exchange(
+        self,
+        kind: str,
+        action: np.ndarray | None,
+        timeout_s: float | None = None,
+    ) -> dict[str, Any]:
         seq = self._take_seq()
         request: dict[str, Any] = {"type": kind, "seq": seq}
         if kind == "step":
             request["action"] = None if action is None else [float(value) for value in action]
         self._send(request)
-        return self._receive_observation(seq)
+        return self._receive_observation(seq, timeout_s)
 
     def _handshake(self, rate: float, width: int, height: int) -> Manifest:
         self._send(
@@ -118,16 +155,16 @@ class Robot:
         )
         return manifest_from_welcome(self._wait_for("welcome"))
 
-    def _receive_observation(self, seq: int) -> dict[str, Any]:
-        parsed = parse_observation(self._wait_for("observation"), seq)
-        frames = self._read_frames(len(parsed.images))
+    def _receive_observation(self, seq: int, timeout_s: float | None = None) -> dict[str, Any]:
+        parsed = parse_observation(self._wait_for("observation", timeout_s), seq)
+        frames = self._read_frames(len(parsed.images), timeout_s)
         self._warnings.extend(parsed.warnings)
         return assemble_observation(parsed, frames, self._manifest)
 
-    def _read_frames(self, count: int) -> list[bytes]:
+    def _read_frames(self, count: int, timeout_s: float | None = None) -> list[bytes]:
         frames: list[bytes] = []
         for _ in range(count):
-            frame = self._transport.recv()
+            frame = self._transport.recv(timeout_s)
             if not frame:
                 raise Disconnected("the station closed the connection")
             if not isinstance(frame, bytes):
@@ -147,8 +184,8 @@ class Robot:
             raise ProtocolError(f"cannot encode the request: {exc}") from exc
         self._transport.send_text(text)
 
-    def _read_message(self) -> dict[str, Any]:
-        message = self._transport.recv()
+    def _read_message(self, timeout_s: float | None = None) -> dict[str, Any]:
+        message = self._transport.recv(timeout_s)
         if isinstance(message, bytes):
             raise ProtocolError("expected a text message, received a binary image frame")
         if not message:
@@ -158,9 +195,9 @@ class Robot:
         except ValueError as exc:
             raise ProtocolError(f"invalid message from the station: {exc}") from exc
 
-    def _wait_for(self, kind: str) -> dict[str, Any]:
+    def _wait_for(self, kind: str, timeout_s: float | None = None) -> dict[str, Any]:
         while True:
-            message = self._read_message()
+            message = self._read_message(timeout_s)
             message_kind = _message_type(message)
             if message_kind == "status":
                 self._absorb_status(message)
@@ -187,6 +224,13 @@ def _message_type(message: Mapping[str, Any]) -> str:
     if not isinstance(kind, str):
         raise ProtocolError("protocol message has no string 'type'")
     return kind
+
+
+def _check_timeout(value: float, label: str) -> None:
+    if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(float(value)):
+        raise ProtocolError(f"{label} must be a finite number")
+    if float(value) <= 0.0:
+        raise ProtocolError(f"{label} must be positive")
 
 
 def _parse_spec_response(message: Mapping[str, Any], seq: int) -> dict[str, Any]:

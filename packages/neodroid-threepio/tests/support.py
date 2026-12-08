@@ -206,13 +206,15 @@ class ScriptedTransport:
         self.sent: list[str] = []
         self.closed = False
         self.close_calls = 0
+        self.recv_timeouts: list[float | None] = []
 
     def send_text(self, text: str) -> None:
         if self.closed:
             raise threepio.Disconnected("send on a closed fake transport")
         self.sent.append(text)
 
-    def recv(self) -> str | bytes:
+    def recv(self, timeout_s: float | None = None) -> str | bytes:
+        self.recv_timeouts.append(timeout_s)
         if not self.responses:
             raise threepio.Disconnected("fake transport script is exhausted")
         return self.responses.pop(0)

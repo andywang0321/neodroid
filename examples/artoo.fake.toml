@@ -22,3 +22,8 @@ payload_com_m = [0.0, 0.0, 0.057]
 
 [gripper]
 backend = "null"
+
+[lifecycle]
+warm_on_boot = true
+idle_grace_s = 300.0
+connect_timeout_s = 60.0

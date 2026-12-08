@@ -24,8 +24,11 @@ with velocity replay kept as a stress test and torque parity unmeasured
 `artoo`, the neodroid-side π0.5-DROID runner and DROID camera bridge are in the
 standalone [`m3_policy`](../m3_policy/README.md) scratch project, and the
 operator's pilot showed both stacks succeeding on a block and failing similarly
-on a tomato ([`docs/m3.md`](docs/m3.md)). M4 (recording, lifecycle, packaging)
-is next; no recording yet.
+on a tomato ([`docs/m3.md`](docs/m3.md)). M4 is the always-on station lifecycle:
+`artoo` listens before hardware, warms in the background, idles warm, and
+recovers from faults ([`docs/m4.md`](docs/m4.md),
+[`docs/lifecycle.md`](docs/lifecycle.md)). Recording/teleop and packaging are
+later milestones; no recording yet.
 
 ## Install
 
@@ -68,8 +71,10 @@ PY
 | `docs/m1.md` | M1 scope, hardware facts, design, and acceptance evidence |
 | `docs/m2.md` | M2 replay A/B design and the M2B large-amplitude round |
 | `docs/m3.md` | M3 scope, result, and M4 handoff |
+| `docs/m4.md` | M4 scope, acceptance, and lifecycle decisions |
+| `docs/lifecycle.md` | lifecycle state diagram, config, and bb8 checklist |
 | `docs/cleanup.md` | post-M3 repo, `bb8`, and `chopper` cleanup |
-| `docs/archive/` | completed M0/M2 records |
+| `docs/archive/` | completed M0/M2 records and the old three-track M4 draft |
 | `packages/neodroid-protocol` | `neodroid_protocol`: types, codec, manifest |
 | `packages/neodroid-artoo` | `artoo`: mock and real station backends |
 | `packages/neodroid-threepio` | `threepio`: client |

@@ -12,7 +12,7 @@ from typing import Any, Protocol, cast
 
 import websocket
 
-from .exceptions import Disconnected
+from .exceptions import ActionTimeout, Disconnected
 
 DEFAULT_TIMEOUT_S = 5.0
 PING_INTERVAL_S = 1.0
@@ -24,7 +24,7 @@ class Transport(Protocol):
 
     def send_text(self, text: str) -> None: ...
 
-    def recv(self) -> str | bytes: ...
+    def recv(self, timeout_s: float | None = None) -> str | bytes: ...
 
     def close(self) -> None: ...
 
@@ -46,11 +46,20 @@ class WebSocketTransport:
         except (OSError, websocket.WebSocketException) as exc:
             raise Disconnected(f"send failed: {exc}") from exc
 
-    def recv(self) -> str | bytes:
+    def recv(self, timeout_s: float | None = None) -> str | bytes:
+        previous = None
+        if timeout_s is not None:
+            previous = self._socket.gettimeout()
+            self._socket.settimeout(timeout_s)
         try:
             return cast("str | bytes", self._socket.recv())
+        except websocket.WebSocketTimeoutException as exc:
+            raise ActionTimeout(f"the station did not answer within {timeout_s} s") from exc
         except (OSError, websocket.WebSocketException) as exc:
             raise Disconnected(f"receive failed: {exc}") from exc
+        finally:
+            if previous is not None:
+                self._socket.settimeout(previous)
 
     def close(self) -> None:
         if self._closed:

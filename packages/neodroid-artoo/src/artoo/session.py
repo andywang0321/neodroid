@@ -12,11 +12,9 @@ import asyncio
 import statistics
 import time
 import uuid
-from collections.abc import Callable, Mapping, Sequence
-from dataclasses import dataclass, field
-from typing import Any, Protocol
+from collections.abc import Mapping
+from typing import Any, NoReturn
 
-import numpy as np
 from neodroid_protocol import (
     API_VERSION,
     ErrorCode,
@@ -31,58 +29,34 @@ from websockets.exceptions import ConnectionClosed
 
 from . import __version__
 from .hardware.contract import HardwareFault
+from .session_support import (
+    SessionEnd,
+    SessionGate,
+    SessionStats,
+    SessionTiming,
+    StationPort,
+    send_error,
+)
 
 _LATE_ACTION = "late_action"
 _MAX_SEQ = 2**64 - 1  # FrameHeader.obs_seq is u64
 
 
-class SessionEnd(Exception):
-    """An expected failure: send ``error`` with ``code`` and close the session."""
-
-    def __init__(self, code: ErrorCode, message: str) -> None:
-        super().__init__(message)
-        self.code = code
-        self.message = message
-
-
-@dataclass(frozen=True)
-class SessionTiming:
-    """The cadence knobs a session needs, from either station kind's config."""
-
-    rate_hz: float
-    action_timeout_s: float
-
-
-class StationPort(Protocol):
-    """What one session needs from the station: failures are values, success is ``None``."""
-
-    def reset(self) -> HardwareFault | None: ...
-
-    def apply(self, action: object) -> HardwareFault | str | None: ...
-
-    def observe(self) -> Mapping[str, Sequence[float]] | HardwareFault: ...
-
-    def images(self) -> Mapping[str, np.ndarray] | HardwareFault: ...
-
-    def spec(self) -> Mapping[str, Any]: ...
-
-
-@dataclass
-class SessionStats:
-    t0: float | None = None
-    tick: int = 0
-    late_actions: int = 0
-    last_capture_ns: int | None = None
-    captures: list[float] = field(default_factory=list)
-
-
 class Session:
     """The protocol state machine for one connected client."""
 
-    def __init__(self, station: StationPort, manifest: Mapping[str, Any], timing: SessionTiming) -> None:
+    def __init__(
+        self,
+        station: StationPort | None,
+        manifest: Mapping[str, Any],
+        timing: SessionTiming,
+        gate: SessionGate | None = None,
+    ) -> None:
         self._station = station
         self._manifest = manifest
         self._timing = timing
+        self._gate = gate
+        self._faulted = False
         self._camera_keys = tuple(manifest["cameras"])
         self._period_s = 1.0 / timing.rate_hz
         self._stats = SessionStats()
@@ -94,9 +68,12 @@ class Session:
             await self._handshake(websocket)
             await self._request_loop(websocket)
         except SessionEnd as end:
-            await send_error(websocket, end.code, end.message)
+            await send_error(websocket, end.code, end.message, end.recoverable)
         except ConnectionClosed:
             return
+        finally:
+            if self._gate is not None:
+                await self._gate.release(self._faulted)
 
     async def _handshake(self, websocket: ServerConnection) -> None:
         message = await self._receive(websocket)
@@ -148,9 +125,10 @@ class Session:
         return True
 
     async def _reset(self, websocket: ServerConnection, seq: int) -> None:
-        fault = self._station.reset()
+        station = await self._ensure_station()
+        fault = await asyncio.to_thread(station.reset)
         if fault is not None:
-            raise SessionEnd(ErrorCode.INTERNAL, f"{fault.kind}: {fault.message}")
+            self._raise_fault(fault)
         self._stats = SessionStats(t0=time.monotonic())
         await self._send_observation(websocket, seq=seq, prev_action=None, warnings=[])
 
@@ -162,9 +140,12 @@ class Session:
             raise SessionEnd(ErrorCode.PROTOCOL, "'step' is missing 'action'")
         arrived = time.monotonic()
         apply_ns = time.monotonic_ns()
-        outcome = self._station.apply(message["action"])
+        station = self._station
+        if station is None:
+            raise SessionEnd(ErrorCode.PROTOCOL, "'step' before 'reset'")
+        outcome = station.apply(message["action"])
         if isinstance(outcome, HardwareFault):
-            raise SessionEnd(ErrorCode.INTERNAL, f"{outcome.kind}: {outcome.message}")
+            self._raise_fault(outcome)
         if outcome is not None:
             raise SessionEnd(ErrorCode.INVALID_ACTION, outcome)
         step_number = self._stats.tick + 1
@@ -190,13 +171,16 @@ class Session:
         )
 
     async def _spec(self, websocket: ServerConnection, seq: int) -> None:
+        lifecycle = dict(self._gate.info()) if self._gate is not None else {}
+        station_spec = self._station.spec() if self._station is not None else self._gate_spec()
         data = {
             "control_rate_hz": self._timing.rate_hz,
             "achieved_rate_hz": self._achieved_rate_hz(),
             "n_ticks": self._stats.tick,
             "late_actions": self._stats.late_actions,
-            **dict(self._station.spec()),
+            **dict(station_spec),
             "tick_jitter_ms": self._tick_jitter_ms(),
+            "lifecycle": lifecycle,
             "build": {"artoo": __version__, "protocol": API_VERSION},
         }
         await websocket.send(dumps({"type": "spec_response", "request_seq": seq, "data": data}))
@@ -209,12 +193,15 @@ class Session:
         dt_ns = 0 if last_ns is None else capture_ns - last_ns
         self._stats.last_capture_ns = capture_ns
         self._stats.captures.append(capture_ns / 1e9)
-        values = self._station.observe()
+        station = self._station
+        if station is None:
+            raise SessionEnd(ErrorCode.PROTOCOL, "an observation was requested before the station was acquired")
+        values = station.observe()
         if isinstance(values, HardwareFault):
-            raise SessionEnd(ErrorCode.INTERNAL, f"{values.kind}: {values.message}")
-        images = self._station.images()
+            self._raise_fault(values)
+        images = station.images()
         if isinstance(images, HardwareFault):
-            raise SessionEnd(ErrorCode.INTERNAL, f"{images.kind}: {images.message}")
+            self._raise_fault(images)
         sizes = {key: image.shape[:2] for key, image in images.items()}
         entries = [
             {
@@ -247,6 +234,29 @@ class Session:
             )
             await websocket.send(encode_frame(header, images[key].tobytes()))
 
+    async def _ensure_station(self) -> StationPort:
+        if self._station is not None:
+            return self._station
+        if self._gate is None:
+            raise SessionEnd(ErrorCode.PROTOCOL, "this session has no station")
+        acquired = await self._gate.acquire()
+        if isinstance(acquired, HardwareFault):
+            self._faulted = True
+            raise SessionEnd(
+                ErrorCode.HARDWARE_FAULT,
+                f"{acquired.kind}: {acquired.message}",
+                recoverable=True,
+            )
+        self._station = acquired
+        return acquired
+
+    def _raise_fault(self, fault: HardwareFault) -> NoReturn:
+        self._faulted = True
+        raise SessionEnd(ErrorCode.HARDWARE_FAULT, f"{fault.kind}: {fault.message}", recoverable=True)
+
+    def _gate_spec(self) -> Mapping[str, Any]:
+        return self._gate.station_spec() if self._gate is not None else {}
+
     def _achieved_rate_hz(self) -> float:
         t0 = self._stats.t0
         if t0 is None or self._stats.tick == 0:
@@ -262,30 +272,13 @@ class Session:
         return statistics.pstdev(periods) * 1000.0
 
 
-class SingleSessionServer:
-    """One client at a time (contract §9); a second connection gets ``session_busy``."""
+def __getattr__(name: str) -> Any:
+    """Keep ``SingleSessionServer`` importable from this module without a cycle."""
+    if name == "SingleSessionServer":
+        from .single_server import SingleSessionServer
 
-    def __init__(self, session_factory: Callable[[], Session]) -> None:
-        self._session_factory = session_factory
-        self._busy = False
-
-    async def handler(self, websocket: ServerConnection) -> None:
-        """Serve one connection; expected failures never escape."""
-        if self._busy:
-            await send_error(websocket, ErrorCode.SESSION_BUSY, "another client owns the station")
-            return
-        self._busy = True
-        try:
-            await self._session_factory().run(websocket)
-        finally:
-            self._busy = False
-
-
-async def send_error(websocket: ServerConnection, code: ErrorCode, message: str) -> None:
-    try:
-        await websocket.send(dumps({"type": "error", "code": code.value, "message": message, "recoverable": False}))
-    except ConnectionClosed:
-        return
+        return SingleSessionServer
+    raise AttributeError(name)
 
 
 def _request_seq(message: Mapping[str, Any]) -> int:

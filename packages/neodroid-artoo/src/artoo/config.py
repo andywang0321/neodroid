@@ -23,6 +23,7 @@ from neodroid_protocol.types import (
 
 from . import droid
 from .config_toml import is_finite_number, is_int, is_positive_finite, read_section
+from .lifecycle_config import LifecycleConfig, lifecycle_problems, parse_lifecycle
 
 MIN_PORT = 1
 MAX_PORT = 65535
@@ -131,6 +132,7 @@ class StationConfig:
 
     server: ServerConfig = field(default_factory=ServerConfig)
     robot: RobotConfig = field(default_factory=RobotConfig)
+    lifecycle: LifecycleConfig = field(default_factory=LifecycleConfig)
     cameras: Mapping[str, CameraConfig] = field(default_factory=default_cameras)
     gripper: GripperConfig = field(default_factory=GripperConfig)
 
@@ -162,11 +164,12 @@ def parse_station_config(raw: Mapping[str, Any]) -> tuple[StationConfig, list[st
         return StationConfig(), ["config must be a TOML table"]
     server = read_section(ServerConfig, raw.get("server"), "server", problems)
     robot = read_section(RobotConfig, raw.get("robot"), "robot", problems)
+    lifecycle = parse_lifecycle(raw.get("lifecycle"), problems)
     cameras = _parse_cameras(raw.get("cameras"), problems)
     gripper = read_section(GripperConfig, raw.get("gripper"), "gripper", problems)
-    known = {"server", "robot", "cameras", "gripper"}
+    known = {"server", "robot", "lifecycle", "cameras", "gripper"}
     problems += [f"unknown top-level key {key!r}" for key in sorted(set(raw) - known)]
-    config = StationConfig(server=server, robot=robot, cameras=cameras, gripper=gripper)
+    config = StationConfig(server=server, robot=robot, lifecycle=lifecycle, cameras=cameras, gripper=gripper)
     problems += station_config_problems(config)
     return config, problems
 
@@ -178,6 +181,7 @@ def station_config_problems(config: StationConfig) -> list[str]:
     return (
         _server_problems(config.server)
         + _robot_problems(config.robot)
+        + lifecycle_problems(config.lifecycle)
         + _camera_problems(config.cameras)
         + _gripper_problems(config.gripper)
     )

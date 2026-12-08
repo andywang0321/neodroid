@@ -1,0 +1,79 @@
+"""Session value types and wire-error helpers shared by the server modules."""
+
+from __future__ import annotations
+
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass, field
+from typing import Any, Protocol
+
+import numpy as np
+from neodroid_protocol import ErrorCode, dumps
+from websockets.exceptions import ConnectionClosed
+
+from .hardware.contract import HardwareFault
+
+
+class SessionEnd(Exception):
+    """An expected failure: send ``error`` with ``code`` and close the session."""
+
+    def __init__(self, code: ErrorCode, message: str, recoverable: bool = False) -> None:
+        super().__init__(message)
+        self.code = code
+        self.message = message
+        self.recoverable = recoverable
+
+
+@dataclass(frozen=True)
+class SessionTiming:
+    """The cadence knobs a session needs, from either station kind's config."""
+
+    rate_hz: float
+    action_timeout_s: float
+
+
+class StationPort(Protocol):
+    """What one session needs from the station: failures are values, success is ``None``."""
+
+    def reset(self) -> HardwareFault | None: ...
+
+    def apply(self, action: object) -> HardwareFault | str | None: ...
+
+    def observe(self) -> Mapping[str, Sequence[float]] | HardwareFault: ...
+
+    def images(self) -> Mapping[str, np.ndarray] | HardwareFault: ...
+
+    def spec(self) -> Mapping[str, Any]: ...
+
+
+class SessionGate(Protocol):
+    """The lifecycle boundary: acquire the station, release it, report state."""
+
+    async def acquire(self) -> Any | HardwareFault: ...
+
+    async def release(self, faulted: bool) -> None: ...
+
+    def info(self) -> Mapping[str, Any]: ...
+
+    def station_spec(self) -> Mapping[str, Any]: ...
+
+
+@dataclass
+class SessionStats:
+    t0: float | None = None
+    tick: int = 0
+    late_actions: int = 0
+    last_capture_ns: int | None = None
+    captures: list[float] = field(default_factory=list)
+
+
+async def send_error(
+    websocket: Any,
+    code: ErrorCode,
+    message: str,
+    recoverable: bool = False,
+) -> None:
+    body = {"type": "error", "code": code.value, "message": message, "recoverable": recoverable}
+    try:
+        await websocket.send(dumps(body))
+    except ConnectionClosed:
+        return

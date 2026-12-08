@@ -4,11 +4,12 @@ The station maps one DROID action to an absolute joint target with the frozen
 ``droid`` constants, guards the joint limits, sends the target to the arm's
 impedance motion, and returns the M0 observation values plus one RGB8 frame per
 configured camera. Hardware failures are :class:`HardwareFault` values; the
-session maps them to the existing ``internal`` wire error (docs/m1.md).
+session maps them to the retryable ``hardware_fault`` wire error (M4 contract).
 """
 
 from __future__ import annotations
 
+import threading
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 from typing import Any
@@ -43,6 +44,8 @@ class StationSettings:
     camera_sizes: Mapping[str, tuple[int, int]] = field(default_factory=dict)
     #: Optional position-mode reset pose; ``None`` means DROID's reset pose.
     reset_joints: tuple[float, ...] | None = None
+    #: Pose held while the station is warm but idle; ``None`` means the reset pose.
+    park_joints: tuple[float, ...] | None = None
 
 
 def droid_gains() -> ImpedanceGains:
@@ -81,25 +84,54 @@ class HardwareStation:
         self._settings = settings
         self._q_d: np.ndarray | None = None
         self._normalizations = 0
+        self._lock = threading.RLock()
 
     def reset(self) -> HardwareFault | None:
-        """Stop any running motion, recover, configure, move to the pose, start impedance."""
+        """Stop any running motion, recover, configure, move to the reset pose, start impedance."""
+        with self._lock:
+            target = (self._settings.reset_joints or droid.RESET_JOINTS) if self._settings.reset_on_start else None
+            return self._prepare(target)
+
+    def hold(self) -> HardwareFault | None:
+        """Start impedance at the measured pose without moving the arm."""
+        with self._lock:
+            return self._prepare(None)
+
+    def park(self) -> HardwareFault | None:
+        """Move to the park pose (reset pose by default), open the gripper, and hold."""
+        with self._lock:
+            target = self._settings.park_joints or self._settings.reset_joints
+            return self._prepare(target if target is not None else droid.RESET_JOINTS)
+
+    def pause_cameras(self) -> None:
+        """Stop grabbing new frames while keeping the camera SDKs open."""
+        with self._lock:
+            for camera in self._cameras.values():
+                camera.pause()
+
+    def resume_cameras(self) -> None:
+        """Restart grabbing before a client session."""
+        with self._lock:
+            for camera in self._cameras.values():
+                camera.resume()
+
+    def _prepare(self, target: np.ndarray | tuple[float, ...] | None) -> HardwareFault | None:
+        """Apply the common reset sequence; ``target=None`` holds the measured pose."""
         fault = self._arm.stop_impedance()
         if fault is None:
             fault = self._arm.recover()
         if fault is None:
             fault = self._arm.set_collision_behavior(droid_collision_thresholds())
-        if fault is None:
-            fault = self._move_to_reset()
+        if fault is None and target is not None:
+            fault = self._arm.move_to(np.asarray(target, dtype=np.float64), self._settings.reset_relative_dynamics)
         if fault is None:
             fault = self._arm.start_impedance(droid_gains())
         if fault is None:
             fault = self._gripper.command(0.0)
-        if fault is not None:
-            return fault
-        self._q_d = None
-        self._normalizations = 0
-        return None
+        if fault is None:
+            self._q_d = None
+            self._normalizations = 0
+        return fault
 
     def apply(self, action: object) -> HardwareFault | str | None:
         """Map one 8-vector through DROID's action convention and send the target."""
@@ -163,17 +195,12 @@ class HardwareStation:
 
     def close(self) -> None:
         """Stop the impedance motion, then close cameras, gripper and arm."""
-        self._arm.stop_impedance()
-        for camera in self._cameras.values():
-            camera.close()
-        self._gripper.close()
-        self._arm.close()
-
-    def _move_to_reset(self) -> HardwareFault | None:
-        if not self._settings.reset_on_start:
-            return None
-        target = self._settings.reset_joints if self._settings.reset_joints is not None else droid.RESET_JOINTS
-        return self._arm.move_to(np.asarray(target, dtype=np.float64), self._settings.reset_relative_dynamics)
+        with self._lock:
+            self._arm.stop_impedance()
+            for camera in self._cameras.values():
+                camera.close()
+            self._gripper.close()
+            self._arm.close()
 
     def _target(self, q_measured: np.ndarray, values: tuple[float, ...] | None) -> np.ndarray:
         if values is None:

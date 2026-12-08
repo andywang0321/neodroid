@@ -154,6 +154,7 @@ class TestSpecResponse(StationTestCase):
                 "late_actions",
                 "action_normalizations",
                 "tick_jitter_ms",
+                "lifecycle",
                 "build",
             },
         )

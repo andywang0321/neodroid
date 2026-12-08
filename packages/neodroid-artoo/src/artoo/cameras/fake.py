@@ -35,6 +35,8 @@ class FakeCamera:
         self._reads = 0
         self._t_capture_ns = 0
         self._open = False
+        self.paused = False
+        self._last_frame: CameraFrame | None = None
 
     def open(self) -> HardwareFault | None:
         """Mark the stream usable; always succeeds."""
@@ -45,14 +47,29 @@ class FakeCamera:
         """Return one new RGB8 frame, or a ``camera`` fault before ``open``."""
         if not self._open:
             return HardwareFault(kind="camera", message="fake camera is not open")
-        rgb = self._render(self._reads)
-        self._t_capture_ns += FRAME_PERIOD_NS
+        if self.paused:
+            if self._last_frame is None:
+                return HardwareFault(kind="camera", message="fake camera is paused before its first frame")
+            return self._last_frame
+        frame = CameraFrame(rgb=self._render(self._reads), t_capture_ns=self._t_capture_ns + FRAME_PERIOD_NS)
+        self._t_capture_ns = frame.t_capture_ns
         self._reads += 1
-        return CameraFrame(rgb=rgb, t_capture_ns=self._t_capture_ns)
+        self._last_frame = frame
+        return frame
+
+    def pause(self) -> None:
+        """Stop serving new frames; the stream stays open."""
+        self.paused = True
+
+    def resume(self) -> None:
+        """Allow new frames again."""
+        self.paused = False
 
     def close(self) -> None:
         """Stop serving frames; idempotent."""
         self._open = False
+        self.paused = False
+        self._last_frame = None
 
     def _render(self, index: int) -> np.ndarray:
         image = np.zeros((self.height, self.width, 3), dtype=np.uint8)

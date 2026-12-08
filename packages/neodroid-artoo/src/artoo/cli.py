@@ -1,9 +1,9 @@
 """The ``artoo`` console entry point: the composition root for the real station.
 
-``main`` loads ``artoo.toml`` (standard-library ``tomllib``), builds the selected
-hardware ports through :mod:`artoo.factory`, connects them, and serves the
-unchanged v1.0 WebSocket contract until SIGINT or SIGTERM. Expected failures
-print to stderr and become exit codes; protocol data never reaches stdout.
+``main`` loads ``artoo.toml`` (standard-library ``tomllib``), starts the
+WebSocket listener immediately, then lets :mod:`artoo.lifecycle` warm the
+hardware in the background. Hardware failures are retryable state, not process
+exits. Protocol data never reaches stdout; diagnostics go to stderr.
 """
 
 from __future__ import annotations
@@ -18,13 +18,16 @@ from collections.abc import Mapping, Sequence
 from dataclasses import replace
 from typing import Any
 
-from websockets.asyncio.server import serve
+from websockets.asyncio.server import serve as serve_websocket
 
 from .config import StationConfig, load_config, station_config_problems
-from .factory import StationPorts, build_ports, close_ports, connect_ports
+from .factory import StationPorts
+from .lifecycle import LifecycleBackend, LifecycleManager, loop_clock, loop_sleep
+from .lifecycle_backend import HardwareBackend, StaticBackend
+from .lifecycle_server import LifecycleServer
 from .manifest import station_manifest_dict
-from .session import Session, SessionTiming, SingleSessionServer
-from .station import HardwareStation, StationSettings
+from .session_support import SessionTiming
+from .station import StationSettings
 
 #: The hardware reset moves the arm synchronously inside the session, blocking
 #: the event loop for as long as the move takes; a short ping timeout would
@@ -48,21 +51,41 @@ def main(argv: Sequence[str] | None = None) -> int:
     except ValueError as exc:
         _report((f"invalid station manifest: {exc}",))
         return EXIT_STARTUP
-    built = build_ports(config)
-    if built.ports is None or built.problems:
-        _report(built.problems)
-        return EXIT_STARTUP
-    problems = connect_ports(built.ports)
-    if problems:
-        _report(problems)
-        close_ports(built.ports)
-        return EXIT_STARTUP
-    _log(f"serving on ws://{config.server.host}:{config.server.port} at {config.server.rate_hz:g} Hz")
+    backend = HardwareBackend(config)
+    _log(f"listening on ws://{config.server.host}:{config.server.port} at {config.server.rate_hz:g} Hz")
     try:
-        return asyncio.run(serve_station(config, built.ports, manifest))
+        return asyncio.run(serve_lifecycle(config, backend, manifest))
     except OSError as exc:
         _report((f"cannot serve on {config.server.host}:{config.server.port}: {exc}",))
         return EXIT_STARTUP
+
+
+async def serve_lifecycle(
+    config: StationConfig,
+    backend: LifecycleBackend,
+    manifest: Mapping[str, Any],
+    stop: asyncio.Event | None = None,
+) -> int:
+    """Listen first, then warm the hardware; serve until ``stop`` or SIGINT/SIGTERM."""
+    manager = LifecycleManager(backend, config.lifecycle, loop_clock(), loop_sleep)
+    server = LifecycleServer(manager, manifest, session_timing(config))
+    event = stop if stop is not None else asyncio.Event()
+    if stop is None:
+        install_signal_handlers(asyncio.get_running_loop(), event)
+    try:
+        async with serve_websocket(
+            server.handler,
+            config.server.host,
+            config.server.port,
+            ping_interval=PING_INTERVAL_S,
+            ping_timeout=PING_TIMEOUT_S,
+        ):
+            await manager.start()
+            await event.wait()
+    finally:
+        await manager.shutdown()
+    _log("stopped")
+    return 0
 
 
 async def serve_station(
@@ -71,25 +94,9 @@ async def serve_station(
     manifest: Mapping[str, Any],
     stop: asyncio.Event | None = None,
 ) -> int:
-    """Serve the contract until ``stop`` is set, then shut the hardware down."""
-    station = HardwareStation(ports.arm, ports.cameras, ports.gripper, station_settings(config))
-    server = SingleSessionServer(lambda: Session(station, manifest, session_timing(config)))
-    event = stop if stop is not None else asyncio.Event()
-    if stop is None:
-        install_signal_handlers(asyncio.get_running_loop(), event)
-    try:
-        async with serve(
-            server.handler,
-            config.server.host,
-            config.server.port,
-            ping_interval=PING_INTERVAL_S,
-            ping_timeout=PING_TIMEOUT_S,
-        ):
-            await event.wait()
-    finally:
-        station.close()
-    _log("stopped")
-    return 0
+    """Serve an already-connected station (the M0/M1 in-process test path)."""
+    backend = StaticBackend(ports, station_settings(config))
+    return await serve_lifecycle(config, backend, manifest, stop)
 
 
 def station_settings(config: StationConfig) -> StationSettings:
@@ -99,6 +106,7 @@ def station_settings(config: StationConfig) -> StationSettings:
         reset_relative_dynamics=config.robot.reset_relative_dynamics,
         camera_sizes={key: (camera.width, camera.height) for key, camera in config.cameras.items()},
         reset_joints=config.robot.reset_joints,
+        park_joints=config.lifecycle.park_joints,
     )
 
 

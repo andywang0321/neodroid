@@ -20,6 +20,7 @@ from ..hardware.contract import CameraFrame, HardwareFault
 CAMERA_FPS = 30
 FIRST_FRAME_TIMEOUT_S = 2.0
 JOIN_TIMEOUT_S = 2.0
+PAUSE_POLL_S = 0.02
 CAPTURE_THREAD_NAME = "zed-capture"
 
 
@@ -74,6 +75,7 @@ class ZedCamera:
         self._lock = threading.Lock()
         self._stop = threading.Event()
         self._first_frame = threading.Event()
+        self._paused = threading.Event()
         self._camera: Any = None
         self._mat: Any = None
         self._success_code: Any = None
@@ -109,6 +111,14 @@ class ZedCamera:
         self._reset_capture_state()
         self._start_capture()
         return self._await_first_frame()
+
+    def pause(self) -> None:
+        """Stop grabbing new frames while keeping the ZED SDK open."""
+        self._paused.set()
+
+    def resume(self) -> None:
+        """Restart grabbing after :meth:`pause`."""
+        self._paused.clear()
 
     def read(self) -> CameraFrame | HardwareFault:
         """Return the freshest frame as resized RGB8, or the capture fault."""
@@ -157,6 +167,9 @@ class ZedCamera:
         if camera is None:
             return
         while not self._stop.is_set():
+            if self._paused.is_set():
+                self._stop.wait(PAUSE_POLL_S)
+                continue
             try:
                 if camera.grab() != self._success_code:
                     self._record_fault("ZED grab failed")
@@ -191,6 +204,7 @@ class ZedCamera:
     def _reset_capture_state(self) -> None:
         self._stop.clear()
         self._first_frame.clear()
+        self._paused.clear()
         with self._lock:
             self._frame_bgra = None
             self._t_capture_ns = 0

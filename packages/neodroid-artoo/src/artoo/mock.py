@@ -29,8 +29,9 @@ from .config import (
     config_problems,
 )
 from .manifest import manifest_dict
-from .session import Session, SessionTiming, SingleSessionServer
+from .session import Session, SessionTiming
 from .sim import MockArm, SyntheticCameras, parse_action
+from .single_server import SingleSessionServer
 
 PING_INTERVAL_S = 1.0
 PING_TIMEOUT_S = 3.0

@@ -111,6 +111,7 @@ class LocalCamera:
         self.height = height
         self.opened = False
         self.closed = False
+        self.paused = False
         self.reads = 0
         self.faults: dict[str, HardwareFault] = {}
         self.frame_shape: tuple[int, ...] | None = None
@@ -118,6 +119,12 @@ class LocalCamera:
     def open(self) -> HardwareFault | None:
         self.opened = self._fault("open") is None
         return self._fault("open")
+
+    def pause(self) -> None:
+        self.paused = True
+
+    def resume(self) -> None:
+        self.paused = False
 
     def read(self) -> CameraFrame | HardwareFault:
         if not self.opened:

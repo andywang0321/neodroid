@@ -137,7 +137,7 @@ class TestM1ImportBoundaries(unittest.TestCase):
             for path in artoo_sources()
             if factory_module in imported_modules(path) and path.name != "factory.py"
         }
-        self.assertEqual(importers, {"artoo/cli"})
+        self.assertEqual(importers, {"artoo/cli", "artoo/lifecycle_backend"})
 
 
 class TestImportBoundaries(unittest.TestCase):

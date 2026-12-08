@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import math
 from collections.abc import Mapping, Sequence
-from typing import Any
+from typing import Any, cast
 
 import numpy as np
 
@@ -38,7 +38,7 @@ def to_openpi(obs: Mapping[str, Any], prompt: str) -> dict[str, Any]:
 def action_from(vector_or_dict: object) -> np.ndarray:
     """Canonicalise a step action to a finite ``np.ndarray`` of shape ``(8,)``."""
     if isinstance(vector_or_dict, Mapping):
-        values = _from_named_dict(vector_or_dict)
+        values = _from_named_dict(cast(Mapping[str, Any], vector_or_dict))
     else:
         values = _sequence_values(vector_or_dict, ACTION_SIZE, "action")
     return np.asarray(values, dtype=np.float64)
@@ -68,7 +68,7 @@ def _sequence_values(raw: object, size: int, label: str) -> list[float]:
     if isinstance(raw, np.ndarray):
         if raw.shape != (size,):
             raise ProtocolError(f"{label} must have shape ({size},), got {raw.shape}")
-        values = raw.tolist()
+        values = [float(value) for value in np.asarray(raw).reshape(-1)]
     elif isinstance(raw, Sequence) and not isinstance(raw, (str, bytes)):
         values = list(raw)
         if len(values) != size:

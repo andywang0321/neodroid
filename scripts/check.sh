@@ -7,7 +7,7 @@ cd "$(dirname "$0")/.."
 uv sync --group dev
 uv run ruff check .
 uv run ruff format --check .
-uv run mypy \
+uv run ty check \
   packages/neodroid-protocol/src \
   packages/neodroid-artoo/src \
   packages/neodroid-threepio/src \

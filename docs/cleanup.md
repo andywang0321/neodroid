@@ -20,9 +20,9 @@ before the M4 work starts.
 # from the workspace root
 rm -rf m3_policy/runs m3_policy/videos
 find neodroid m3_policy validation -type d -name __pycache__ -prune -exec rm -rf {} +
-rm -rf neodroid/.mypy_cache neodroid/.ruff_cache
-rm -rf m3_policy/.mypy_cache m3_policy/.ruff_cache
-rm -rf validation/polymetis_reference/.mypy_cache validation/polymetis_reference/.ruff_cache
+rm -rf neodroid/.ty_cache neodroid/.ruff_cache
+rm -rf m3_policy/.ty_cache m3_policy/.ruff_cache
+rm -rf validation/polymetis_reference/.ty_cache validation/polymetis_reference/.ruff_cache
 ```
 
 Keep each `.venv` unless you plan to recreate it with `uv sync`; deleting it

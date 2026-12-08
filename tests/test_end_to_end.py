@@ -15,19 +15,9 @@ import tempfile
 import time
 import unittest
 from pathlib import Path
-from typing import Any
 
-try:
-    import artoo  # noqa: F401
-    import threepio
-
-    Robot: Any = getattr(threepio, "Robot", None)
-    SessionBusy: Any = getattr(threepio, "SessionBusy", None)
-    HAS_PACKAGES = Robot is not None
-except ImportError:  # pragma: no cover - only while M0 is in flight
-    Robot = None
-    SessionBusy = None
-    HAS_PACKAGES = False
+import artoo  # noqa: F401
+from threepio import Robot, SessionBusy
 
 
 def free_port() -> int:
@@ -47,7 +37,6 @@ def wait_for_port(port: int, timeout_s: float = 10.0) -> None:
     raise AssertionError(f"station did not open port {port} within {timeout_s} s")
 
 
-@unittest.skipUnless(HAS_PACKAGES, "artoo/threepio not implemented yet")
 class TestEndToEnd(unittest.TestCase):
     def setUp(self) -> None:
         self.port = free_port()
@@ -121,7 +110,6 @@ def fake_station_config(directory: Path, port: int) -> Path:
     return path
 
 
-@unittest.skipUnless(HAS_PACKAGES, "artoo/threepio not implemented yet")
 class TestRealStationWithFakeBackends(unittest.TestCase):
     """The M1 CLI path: factory, real station session, and the client."""
 

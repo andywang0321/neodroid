@@ -42,10 +42,10 @@ def main(argv: Sequence[str] | None = None) -> int:
     """Run the station from ``--config PATH``; return a process exit code."""
     args = _parse_args(argv)
     loaded = _load_station_config(args)
-    if isinstance(loaded, list):
+    if not isinstance(loaded, StationConfig):
         _report(loaded)
         return EXIT_CONFIG
-    config = loaded
+    config: StationConfig = loaded
     try:
         manifest = station_manifest_dict(config)
     except ValueError as exc:

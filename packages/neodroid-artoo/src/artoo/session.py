@@ -229,8 +229,8 @@ class Session:
                 key=key,
                 obs_seq=seq,
                 t_capture_ns=capture_ns,
-                width=entry["width"],
-                height=entry["height"],
+                width=int(entry["width"]),
+                height=int(entry["height"]),
             )
             await websocket.send(encode_frame(header, images[key].tobytes()))
 

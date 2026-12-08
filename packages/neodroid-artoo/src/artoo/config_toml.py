@@ -23,18 +23,19 @@ def read_section(cls: type[T], table: object, label: str, problems: list[str]) -
     if not isinstance(table, Mapping):
         problems.append(f"{label} must be a TOML table")
         return cls()
+    table_map: Mapping[str, Any] = cast(Mapping[str, Any], table)
     section_fields = fields(cast(Any, cls))
     names = {section_field.name for section_field in section_fields}
     values: dict[str, Any] = {}
     for section_field in section_fields:
-        if section_field.name not in table:
+        if section_field.name not in table_map:
             continue
-        value, problem = _coerce(section_field, table[section_field.name], f"{label}.{section_field.name}")
+        value, problem = _coerce(section_field, table_map[section_field.name], f"{label}.{section_field.name}")
         if problem is not None:
             problems.append(problem)
         else:
             values[section_field.name] = value
-    problems.extend(f"unknown key {label}.{key}" for key in sorted(set(table) - names))
+    problems.extend(f"unknown key {label}.{key}" for key in sorted(set(table_map) - names))
     return cls(**values)
 
 
@@ -81,9 +82,12 @@ def _finite_tuple(value: object, where: str) -> tuple[Any, str | None]:
     """Read an optional sequence of finite numbers; the section validates its size."""
     if not isinstance(value, (list, tuple)) or not value:
         return None, f"{where} must be a non-empty array of finite numbers"
-    if not all(is_finite_number(item) for item in value):
-        return None, f"{where} must be a non-empty array of finite numbers"
-    return tuple(float(item) for item in value), None
+    items: list[float] = []
+    for item in value:
+        if not is_finite_number(item):
+            return None, f"{where} must be a non-empty array of finite numbers"
+        items.append(float(item))
+    return tuple(items), None
 
 
 def _float_tuple(value: object, size: int, where: str) -> tuple[Any, str | None]:

@@ -78,6 +78,7 @@ class FaultyStation(MockStationPort):
 
 class LifecycleServerCase(unittest.IsolatedAsyncioTestCase):
     station: MockStationPort
+    cadence = "clock"
 
     async def asyncSetUp(self) -> None:
         self.station = MockStationPort(320, 180)
@@ -86,7 +87,8 @@ class LifecycleServerCase(unittest.IsolatedAsyncioTestCase):
         config = LifecycleConfig(warm_on_boot=False, idle_grace_s=300.0, connect_timeout_s=1.0)
         self.manager = LifecycleManager(self.backend, config, self.clock.now, self.clock.sleep)
         self.manifest = build_station_manifest(station_config(port=free_port()))
-        server = LifecycleServer(self.manager, manifest_to_dict(self.manifest), SessionTiming(100.0, 1.0))
+        timing = SessionTiming(100.0, 1.0, self.cadence)
+        server = LifecycleServer(self.manager, manifest_to_dict(self.manifest), timing)
         self._stack = AsyncExitStack()
         self.server = await self._stack.enter_async_context(
             serve(server.handler, "127.0.0.1", 0, ping_interval=None, ping_timeout=None)
@@ -173,3 +175,22 @@ class TestHardwareFault(LifecycleServerCase):
         self.assertEqual(self.manager.state, LifecycleState.FAULT)
         self.assertEqual(self.backend.park_count, 0)
         self.assertEqual(self.backend.close_count, 1)
+
+
+class TestClientPacedSession(LifecycleServerCase):
+    cadence = "client"
+
+    async def test_a_late_step_has_no_late_action_and_spec_reports_the_cadence(self) -> None:
+        websocket = await self.connect()
+        await self.hello(websocket)
+        await websocket.send(dumps({"type": "reset", "seq": 0}))
+        await read_observation(websocket, self.manifest)
+        await asyncio.sleep(2.5 / 100.0)
+        await websocket.send(dumps({"type": "step", "seq": 1, "action": [0.0] * 8}))
+        observation = await read_observation(websocket, self.manifest)
+        self.assertEqual(observation.data["tick"], 1)
+        self.assertEqual(observation.data["warnings"], [])
+        self.assertEqual(observation.statuses, ())
+        await websocket.send(dumps({"type": "spec", "seq": 2}))
+        spec = await receive_message(websocket)
+        self.assertEqual((spec["data"]["cadence"], spec["data"]["late_actions"]), ("client", 0))

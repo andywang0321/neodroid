@@ -233,11 +233,13 @@ class TestSpec(StationSessionCase):
                 "late_actions",
                 "action_normalizations",
                 "tick_jitter_ms",
+                "cadence",
                 "lifecycle",
                 "build",
             },
         )
         self.assertEqual(data["control_rate_hz"], 100.0)
+        self.assertEqual(data["cadence"], "clock")
         self.assertEqual(data["n_ticks"], 3)
         self.assertGreater(data["achieved_rate_hz"], 0.0)
         self.assertGreaterEqual(data["tick_jitter_ms"], 0.0)

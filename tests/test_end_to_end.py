@@ -73,6 +73,7 @@ class TestEndToEnd(unittest.TestCase):
             spec = robot.spec()
             self.assertGreater(spec["achieved_rate_hz"], 0.0)
             self.assertTrue(spec["tick_jitter_ms"] >= 0.0)
+            self.assertEqual(spec["cadence"], "clock")
 
     def test_reset_restarts_the_tick_counter(self) -> None:
         with Robot(host="127.0.0.1", port=self.port, rate=15.0) as robot:

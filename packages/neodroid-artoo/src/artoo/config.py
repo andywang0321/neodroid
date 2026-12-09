@@ -22,6 +22,7 @@ from neodroid_protocol.types import (
 )
 
 from . import droid
+from .cadence import CADENCE_CLOCK, CADENCES
 from .config_toml import is_finite_number, is_int, is_positive_finite, read_section
 from .lifecycle_config import LifecycleConfig, lifecycle_problems, parse_lifecycle
 
@@ -84,6 +85,8 @@ class ServerConfig:
     port: int = DEFAULT_PORT
     rate_hz: float = DEFAULT_RATE_HZ
     action_timeout_s: float = DEFAULT_ACTION_TIMEOUT_S
+    #: ``"clock"`` is the fixed grid (default); ``"client"`` lets the client own the period.
+    cadence: str = CADENCE_CLOCK
 
 
 @dataclass(frozen=True)
@@ -199,6 +202,8 @@ def _server_problems(server: object) -> list[str]:
         problems.append(f"server.rate_hz must be finite and positive, got {server.rate_hz!r}")
     if not is_positive_finite(server.action_timeout_s):
         problems.append(f"server.action_timeout_s must be finite and positive, got {server.action_timeout_s!r}")
+    if server.cadence not in CADENCES:
+        problems.append(f"server.cadence must be one of {list(CADENCES)}, got {server.cadence!r}")
     return problems
 
 

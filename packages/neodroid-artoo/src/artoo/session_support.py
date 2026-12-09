@@ -10,6 +10,7 @@ import numpy as np
 from neodroid_protocol import ErrorCode, dumps
 from websockets.exceptions import ConnectionClosed
 
+from .cadence import CADENCE_CLIENT, CADENCE_CLOCK
 from .hardware.contract import HardwareFault
 
 
@@ -29,6 +30,12 @@ class SessionTiming:
 
     rate_hz: float
     action_timeout_s: float
+    cadence: str = CADENCE_CLOCK
+
+    @property
+    def client_paced(self) -> bool:
+        """True when the client owns the period: no grid sleep and no late ticks."""
+        return self.cadence == CADENCE_CLIENT
 
 
 class StationPort(Protocol):

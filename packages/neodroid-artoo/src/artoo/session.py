@@ -1,9 +1,12 @@
 """One WebSocket session: handshake, requests, observations (contract §3–§9).
 
-The session owns the clock, the cadence and the protocol state machine. What
-moves and what is seen sits behind a :class:`StationPort`, so the M0 mock and
-the M1 hardware station share this one implementation. Expected failures leave
-through :class:`SessionEnd` and become a wire ``error``, never a stack trace.
+The session owns the protocol state machine. In clock cadence it also owns the
+clock: it applies an early action at the next grid boundary and reports
+``late_action``. In client cadence the station applies on arrival and answers
+immediately; the client owns the period. What moves and what is seen sits behind
+a :class:`StationPort`, so the M0 mock and the M1 hardware station share this one
+implementation. Expected failures leave through :class:`SessionEnd` and become a
+wire ``error``, never a stack trace.
 """
 
 from __future__ import annotations
@@ -149,20 +152,8 @@ class Session:
         if outcome is not None:
             raise SessionEnd(ErrorCode.INVALID_ACTION, outcome)
         step_number = self._stats.tick + 1
-        late_ms = (arrived - (t0 + step_number * self._period_s)) * 1000.0
-        if late_ms > 0:
-            self._stats.late_actions += 1
-            status = {
-                "type": "status",
-                "level": "warning",
-                "code": _LATE_ACTION,
-                "message": f"action arrived {late_ms:.0f} ms late",
-            }
-            await websocket.send(dumps(status))
-        else:
-            await asyncio.sleep(-late_ms / 1000.0)
+        warnings = await self._wait_for_deadline(websocket, t0, arrived, step_number)
         self._stats.tick = step_number
-        warnings = [_LATE_ACTION] if late_ms > 0 else []
         await self._send_observation(
             websocket,
             seq=seq,
@@ -170,11 +161,28 @@ class Session:
             warnings=warnings,
         )
 
+    async def _wait_for_deadline(
+        self, websocket: ServerConnection, t0: float, arrived: float, step_number: int
+    ) -> list[str]:
+        """Pace one tick; client cadence never waits and never warns."""
+        if self._timing.client_paced:
+            return []
+        late_ms = (arrived - (t0 + step_number * self._period_s)) * 1000.0
+        if late_ms > 0:
+            self._stats.late_actions += 1
+            message = f"action arrived {late_ms:.0f} ms late"
+            status = {"type": "status", "level": "warning", "code": _LATE_ACTION, "message": message}
+            await websocket.send(dumps(status))
+            return [_LATE_ACTION]
+        await asyncio.sleep(-late_ms / 1000.0)
+        return []
+
     async def _spec(self, websocket: ServerConnection, seq: int) -> None:
         lifecycle = dict(self._gate.info()) if self._gate is not None else {}
         station_spec = self._station.spec() if self._station is not None else self._gate_spec()
         data = {
             "control_rate_hz": self._timing.rate_hz,
+            "cadence": self._timing.cadence,
             "achieved_rate_hz": self._achieved_rate_hz(),
             "n_ticks": self._stats.tick,
             "late_actions": self._stats.late_actions,

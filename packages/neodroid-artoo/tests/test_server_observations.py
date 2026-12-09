@@ -170,11 +170,13 @@ class TestSpecResponse(StationTestCase):
                 "late_actions",
                 "action_normalizations",
                 "tick_jitter_ms",
+                "cadence",
                 "lifecycle",
                 "build",
             },
         )
         self.assertEqual(data["control_rate_hz"], self.rate_hz)
+        self.assertEqual(data["cadence"], "clock")
         self.assertEqual(data["n_ticks"], N_STEPS)
         _assert_finite(self, data["achieved_rate_hz"], "achieved_rate_hz")
         self.assertGreater(data["achieved_rate_hz"], 0.0)

@@ -112,7 +112,11 @@ def station_settings(config: StationConfig) -> StationSettings:
 
 def session_timing(config: StationConfig) -> SessionTiming:
     """The cadence the station serves, from the ``[server]`` section."""
-    return SessionTiming(rate_hz=config.server.rate_hz, action_timeout_s=config.server.action_timeout_s)
+    return SessionTiming(
+        rate_hz=config.server.rate_hz,
+        action_timeout_s=config.server.action_timeout_s,
+        cadence=config.server.cadence,
+    )
 
 
 def _parse_args(argv: Sequence[str] | None) -> argparse.Namespace:

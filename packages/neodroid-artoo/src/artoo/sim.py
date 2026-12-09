@@ -86,6 +86,7 @@ class MockArm:
             "observation/joint_position": list(self.q),
             "observation/joint_velocity": velocity,
             "observation/gripper_position": [self.gripper],
+            "observation/joint_target": list(self.q),
         }
 
     def _normalize(self, velocities: list[float]) -> list[float]:

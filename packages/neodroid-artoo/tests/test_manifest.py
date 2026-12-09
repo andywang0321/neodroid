@@ -23,6 +23,7 @@ OBSERVATION_KEYS = (
     "observation/joint_position",
     "observation/joint_velocity",
     "observation/gripper_position",
+    "observation/joint_target",
 )
 DIAGNOSTIC_KEYS = (
     "neodroid/tick",
@@ -62,6 +63,7 @@ class TestBuildManifest(unittest.TestCase):
         manifest = build_manifest(MockConfig())
         self.assertEqual(tuple(manifest.observations), OBSERVATION_KEYS)
         self.assertEqual(manifest.observations["observation/joint_position"].shape, (7,))
+        self.assertEqual(manifest.observations["observation/joint_target"].shape, (7,))
         self.assertEqual(manifest.observations["observation/gripper_position"].shape, (1,))
         for spec in manifest.observations.values():
             self.assertEqual(spec.dtype, "float32")

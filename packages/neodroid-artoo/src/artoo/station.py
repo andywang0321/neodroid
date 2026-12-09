@@ -129,9 +129,24 @@ class HardwareStation:
         if fault is None:
             fault = self._gripper.command(0.0)
         if fault is None:
-            self._q_d = None
+            fault = self._seed_target(target)
+        if fault is None:
             self._normalizations = 0
         return fault
+
+    def _seed_target(self, target: np.ndarray | tuple[float, ...] | None) -> HardwareFault | None:
+        """Seed the observed target: the motion target, or the measured q for a hold."""
+        if target is not None:
+            self._q_d = np.asarray(target, dtype=np.float64).copy()
+            return None
+        state = self._arm.read()
+        if isinstance(state, HardwareFault):
+            return state
+        fault = _state_fault(state)
+        if fault is not None:
+            return fault
+        self._q_d = np.asarray(state.q, dtype=np.float64).copy()
+        return None
 
     def apply(self, action: object) -> HardwareFault | str | None:
         """Map one 8-vector through DROID's action convention and send the target."""
@@ -170,10 +185,12 @@ class HardwareStation:
             return grip
         if not np.isfinite(grip):
             return HardwareFault("command", "gripper position is not finite")
+        target = state.q if self._q_d is None else self._q_d
         return {
             "observation/joint_position": [float(value) for value in state.q],
             "observation/joint_velocity": [float(value) for value in state.dq],
             "observation/gripper_position": [float(grip)],
+            "observation/joint_target": [float(value) for value in target],
         }
 
     def images(self) -> Mapping[str, np.ndarray] | HardwareFault:

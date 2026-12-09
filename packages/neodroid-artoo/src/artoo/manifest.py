@@ -34,6 +34,7 @@ OBSERVATIONS = {
     "observation/joint_position": ValueSpec(shape=(7,), dtype="float32"),
     "observation/joint_velocity": ValueSpec(shape=(7,), dtype="float32"),
     "observation/gripper_position": ValueSpec(shape=(1,), dtype="float32"),
+    "observation/joint_target": ValueSpec(shape=(7,), dtype="float32"),
 }
 
 DIAGNOSTICS = {

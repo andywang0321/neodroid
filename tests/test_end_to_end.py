@@ -61,11 +61,15 @@ class TestEndToEnd(unittest.TestCase):
             self.assertEqual(obs["neodroid/tick"], 0)
             self.assertIn("observation/joint_position", obs)
             self.assertEqual(obs["observation/joint_position"].shape, (7,))
+            self.assertIn("observation/joint_target", obs)
+            target = obs["observation/joint_target"]
+            self.assertEqual((target.shape, target.dtype), ((7,), "float32"))
             ticks = [obs["neodroid/tick"]]
             for _ in range(20):
                 obs = robot.step([0.0] * 8)
                 ticks.append(obs["neodroid/tick"])
             self.assertEqual(ticks, list(range(21)))
+            self.assertEqual(obs["observation/joint_target"].shape, (7,))
             spec = robot.spec()
             self.assertGreater(spec["achieved_rate_hz"], 0.0)
             self.assertTrue(spec["tick_jitter_ms"] >= 0.0)

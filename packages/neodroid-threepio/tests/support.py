@@ -54,6 +54,7 @@ def _observation_specs() -> dict[str, Any]:
         "observation/joint_position": {"shape": [7], "dtype": "float32"},
         "observation/joint_velocity": {"shape": [7], "dtype": "float32"},
         "observation/gripper_position": {"shape": [1], "dtype": "float32"},
+        "observation/joint_target": {"shape": [7], "dtype": "float32"},
     }
 
 
@@ -94,6 +95,7 @@ def default_values() -> dict[str, list[float]]:
         "observation/joint_position": [0.0, -0.628, 0.0, -2.0, 0.0, 2.0, 0.0],
         "observation/joint_velocity": [0.0] * 7,
         "observation/gripper_position": [0.0],
+        "observation/joint_target": [0.0, -0.6, 0.0, -1.9, 0.0, 1.9, 0.0],
     }
 
 

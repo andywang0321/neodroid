@@ -10,7 +10,12 @@ from tests.support import StationTestCase
 
 ZERO_ACTION = [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
 N_STEPS = 20
-OBSERVATION_KEYS = ["observation/joint_position", "observation/joint_velocity", "observation/gripper_position"]
+OBSERVATION_KEYS = [
+    "observation/joint_position",
+    "observation/joint_velocity",
+    "observation/gripper_position",
+    "observation/joint_target",
+]
 CAMERA_KEYS = ["observation/wrist_image_left", "observation/exterior_image_1_left"]
 
 
@@ -84,6 +89,17 @@ class TestStepObservations(StationTestCase):
         observation = await self.step(websocket, 1, [0.5, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0])
         self.assertGreater(observation.data["values"]["observation/joint_position"][0], 0.0)
         self.assertEqual(observation.data["values"]["observation/gripper_position"], [1.0])
+
+    async def test_observations_deliver_the_joint_target_to_the_client(self) -> None:
+        websocket = await self.connect()
+        await self.hello(websocket)
+        reset = await self.reset(websocket)
+        values = reset.data["values"]
+        self.assertEqual(len(values["observation/joint_target"]), 7)
+        self.assertEqual(values["observation/joint_target"], values["observation/joint_position"])
+        after = await self.step(websocket, 1, [0.5, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0])
+        step_values = after.data["values"]
+        self.assertEqual(step_values["observation/joint_target"], step_values["observation/joint_position"])
 
     async def test_null_action_holds_the_pose(self) -> None:
         websocket = await self.connect()

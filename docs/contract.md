@@ -11,6 +11,12 @@ needs to change this file, they report it to the lead instead of changing it.
 optional `spec_response.data.lifecycle` object. No existing message, field, or
 timing rule changed; a v1.0 client still connects and runs.
 
+**Additive next-session changes (2026-12):** the manifest value
+`observation/joint_target` (the last commanded joint target) and
+`spec_response.data.cadence` (`"clock"`, the default, or `"client"`, opt-in via
+`[server] cadence`). A v1.0 client ignores both; the default timing rules below
+are unchanged.
+
 ---
 
 ## 1. Transport
@@ -162,7 +168,8 @@ replace an observation.
 
 ```json
 {"type": "spec_response", "request_seq": 2,
- "data": {"control_rate_hz": 15.0, "achieved_rate_hz": 14.97,
+ "data": {"control_rate_hz": 15.0, "cadence": "clock",
+          "achieved_rate_hz": 14.97,
           "n_ticks": 120, "late_actions": 1, "action_normalizations": 0,
           "tick_jitter_ms": 1.4,
           "lifecycle": {"state": "active", "warm_count": 1, "close_count": 0,
@@ -174,6 +181,12 @@ replace an observation.
 `lifecycle` is additive (M4): `state` is one of `boot`, `warming`, `ready`,
 `active`, `idle`, `fault`, `closing`; the counters and timings are station
 diagnostics. A client that does not know the object ignores it.
+
+`cadence` is additive (next session): `"clock"` is the default fixed-grid
+behaviour described in §7; `"client"` is the opt-in mode in which the station
+applies each step on arrival and answers immediately, and the client owns the
+period. `achieved_rate_hz`, `n_ticks` and `late_actions` count every step
+request in both modes; they are not a timing guarantee in client mode.
 
 ### `error`
 
@@ -224,7 +237,8 @@ Sent in response to `close`; the server closes after it.
   "observations": {
     "observation/joint_position": {"shape": [7], "dtype": "float32"},
     "observation/joint_velocity": {"shape": [7], "dtype": "float32"},
-    "observation/gripper_position": {"shape": [1], "dtype": "float32"}
+    "observation/gripper_position": {"shape": [1], "dtype": "float32"},
+    "observation/joint_target": {"shape": [7], "dtype": "float32"}
   },
   "diagnostics": {
     "neodroid/tick": {"shape": [], "dtype": "int64"},
@@ -295,6 +309,16 @@ bounded readiness timeout for that wait (see `threepio.Robot`).
   observation-capture intervals, in milliseconds, since `reset` (the
   reset-to-first-tick interval is included); it is `0.0` with fewer than two
   intervals.
+
+**Client cadence (additive, `[server] cadence = "client"`).** The station
+applies every step on arrival and sends the observation immediately; it does
+not wait for a grid boundary and does not emit or count `late_action`. The
+client owns the loop period. Because the observation is then captured at the
+apply, a client that needs a fresh state at its next cycle start should send a
+hold step (`action: null`, which reuses the previous target) and read the
+observation from that response; the m3_policy neodroid adapter does this when
+the `spec` reports `cadence: "client"`. The default remains `"clock"` and the
+§7 rules above are exactly the clock behaviour.
 
 ---
 

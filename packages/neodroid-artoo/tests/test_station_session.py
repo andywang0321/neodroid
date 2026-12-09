@@ -97,10 +97,7 @@ class TestReset(StationSessionCase):
         self.assertEqual(observation.data["tick"], 0)
         self.assertIsNone(observation.data["prev_action"])
         self.assertEqual(observation.data["dt_ns"], 0)
-        self.assertEqual(
-            list(observation.data["values"]),
-            ["observation/joint_position", "observation/joint_velocity", "observation/gripper_position"],
-        )
+        self.assertEqual(list(observation.data["values"]), list(self.manifest.observations))
         self.assertEqual(
             observation.data["values"]["observation/joint_position"],
             [float(value) for value in droid.RESET_JOINTS],

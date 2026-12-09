@@ -42,6 +42,16 @@ class TestReset(unittest.TestCase):
         self.assertEqual(obs["observation/gripper_position"].shape, (1,))
         self.assertEqual(obs["observation/joint_velocity"].shape, (7,))
 
+    def test_joint_target_passes_through_the_four_value_observation(self) -> None:
+        transport = support.ScriptedTransport(reset_script())
+        with make_robot(transport) as robot:
+            obs = robot.reset()
+        self.assertEqual(len(robot.manifest.observations), 4)
+        target = obs["observation/joint_target"]
+        self.assertIsInstance(target, np.ndarray)
+        self.assertEqual((target.shape, target.dtype), ((7,), np.float32))
+        np.testing.assert_allclose(target, support.default_values()["observation/joint_target"])
+
     def test_images_are_uint8_hwc_arrays(self) -> None:
         transport = support.ScriptedTransport(reset_script())
         with make_robot(transport) as robot:

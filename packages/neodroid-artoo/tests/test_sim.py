@@ -120,16 +120,28 @@ class TestObserve(unittest.TestCase):
     def test_observation_keys_and_shapes(self) -> None:
         values = _arm().observe()
         self.assertEqual(
-            list(values), ["observation/joint_position", "observation/joint_velocity", "observation/gripper_position"]
+            list(values),
+            [
+                "observation/joint_position",
+                "observation/joint_velocity",
+                "observation/gripper_position",
+                "observation/joint_target",
+            ],
         )
         self.assertEqual(len(values["observation/joint_position"]), 7)
         self.assertEqual(len(values["observation/joint_velocity"]), 7)
         self.assertEqual(len(values["observation/gripper_position"]), 1)
+        self.assertEqual(len(values["observation/joint_target"]), 7)
 
     def test_joint_position_observation_is_q(self) -> None:
         arm = _arm()
         arm.apply(_one_hot(0.5))
         self.assertEqual(tuple(arm.observe()["observation/joint_position"]), tuple(arm.q))
+
+    def test_joint_target_observation_is_the_measured_q(self) -> None:
+        arm = _arm()
+        arm.apply(_one_hot(0.5))
+        self.assertEqual(tuple(arm.observe()["observation/joint_target"]), tuple(arm.q))
 
 
 class TestParseAction(unittest.TestCase):

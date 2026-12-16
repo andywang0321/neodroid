@@ -116,7 +116,8 @@ The manager records `warm_count`, `close_count`, `park_count`, `last_warm_s`,
 ## Hardware validation checklist (`bb8`)
 
 Do this after the M1 hardware checks pass. Keep the e-stop available and one
-person at the arm.
+person at the arm. The paste-ready session procedure (helpers, commands,
+record table) is [m4-hardware-validation.md](m4-hardware-validation.md).
 
 1. **Cold start, no client** — stop everything, start `.venv/bin/artoo`; confirm
    the listener accepts connections before the hardware is ready; wait for
@@ -126,9 +127,11 @@ person at the arm.
    camera frames arrive.
 3. **Warm reconnect** — stop and restart the client within the grace; record
    time to reset; confirm no second hardware connect (`warm_count` unchanged).
-4. **Idle close** — wait for the grace; confirm `spec.lifecycle.state` returns
-   to `boot`, `close_count` increments once, cameras are released, and the arm
-   is no longer holding.
+4. **Idle close** — wait for the grace; confirm `close_count` increments once,
+   cameras are released, and the arm is no longer holding. The `boot` state sits
+   between the close and the next client; any client handshake in BOOT starts
+   the warm, so the wire evidence is `close_count` 1, the released arm/cameras,
+   and the next `spec` showing `warming` (or `ready`).
 5. **Second client** — connect two clients; the second must get
    `session_busy` and close.
 6. **Fault + retry** — unplug the Robotiq serial (or start with the arm in a

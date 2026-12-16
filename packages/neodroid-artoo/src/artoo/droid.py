@@ -1,6 +1,6 @@
 """DROID's constants and action convention, as used by the real station.
 
-Sources (same as the reference toolkit in ``validation/polymetis_reference``):
+Sources (same as the archived reference toolkit in ``archive/validation/polymetis_reference``):
 
 - ``droid-dataset/droid/config/panda/franka_hardware.yaml`` (gains, limits)
 - ``droid/robot_env.py`` (reset pose)

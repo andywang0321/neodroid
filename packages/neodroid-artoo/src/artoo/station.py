@@ -28,7 +28,7 @@ from .hardware.contract import (
     ImpedanceGains,
 )
 
-#: Keep targets this far inside the DROID joint limits (safety rules, m1.md).
+#: Keep targets this far inside the DROID joint limits (safety rules, docs/architecture.md).
 JOINT_LIMIT_MARGIN_RAD = 0.01
 GRIPPER_MIN = 0.0
 GRIPPER_MAX = 1.0

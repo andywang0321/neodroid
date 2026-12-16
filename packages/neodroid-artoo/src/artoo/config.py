@@ -1,8 +1,8 @@
 """Station configuration and its validation.
 
-:class:`MockConfig` is the M0 mock-station option set (``artoo-mock`` parses its
-flags); :class:`StationConfig` is the M1 station loaded from ``artoo.toml`` with
-the standard-library ``tomllib`` (schema in ``docs/m1.md``). A bad configuration
+:class:`MockConfig` is the mock-station option set (``artoo-mock`` parses its
+flags); :class:`StationConfig` is the station loaded from ``artoo.toml`` with
+the standard-library ``tomllib`` (schema in ``docs/hardware-deploy.md``). A bad configuration
 is a value -- :func:`config_problems`, :func:`station_config_problems`, or the
 problems in :class:`ConfigLoad` -- never an exception.
 """
@@ -131,7 +131,7 @@ class GripperConfig:
 
 @dataclass(frozen=True)
 class StationConfig:
-    """The M1 station configuration; see ``docs/m1.md`` for the TOML schema."""
+    """The station configuration; see ``docs/hardware-deploy.md`` for the TOML schema."""
 
     server: ServerConfig = field(default_factory=ServerConfig)
     robot: RobotConfig = field(default_factory=RobotConfig)

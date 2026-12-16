@@ -1,10 +1,9 @@
-"""The M1 gripper boundary: echo the last commanded opening (0 = open).
+"""The null gripper: echo the last commanded opening (0 = open), no actuation.
 
-M1 does not actuate a gripper yet (`docs/m1.md`: "The gripper channel is
-accepted and echoed, not actuated").  ``NullGripper`` therefore stores the
-clamped command and returns it from ``read``, so the wire observation is
-exactly the value the client asked for.  Failures are values, never
-exceptions, as required by the frozen ``artoo.hardware.contract``.
+``NullGripper`` stores the clamped command and returns it from ``read``, so
+the wire observation is exactly the value the client asked for. The real
+gripper is ``robotiq_gripper``. Failures are values, never exceptions, as
+required by the frozen ``artoo.hardware.contract``.
 """
 
 from __future__ import annotations

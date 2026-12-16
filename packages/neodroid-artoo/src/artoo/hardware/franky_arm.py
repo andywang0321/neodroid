@@ -5,7 +5,7 @@ this module (and the whole ``artoo`` package) works on the dev machine where the
 wheel is not installed; a missing wheel is an ``unsupported`` fault, not a
 traceback.
 
-The controller is DROID's, see ``docs/m1.md``: a
+The controller is DROID's, see ``docs/architecture.md``: a
 ``JointImpedanceTrackingMotion`` started through ``Robot.move`` with
 ``limit_rate=True`` and ``cutoff_frequency=100`` so the control box applies
 DROID's torque filtering, and a ``JointReference`` published every tick (ZOH).
@@ -261,7 +261,7 @@ def _fault(operation: str, exc: BaseException) -> HardwareFault:
 
 
 def _robot_has_errors(robot: Any) -> bool:
-    """``has_errors`` is a property in franky 2.1 but ``docs/m1.md`` calls it."""
+    """``has_errors`` is a property in franky 2.1; accept a callable too."""
     value = robot.has_errors
     return bool(value() if callable(value) else value)
 

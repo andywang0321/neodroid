@@ -1,21 +1,17 @@
-# neodroid wire contract, v1.0 (M0)
+# neodroid wire contract, v1.0
 
 This file is the frozen interface between the station (`artoo`) and the
-client (`threepio`). The M0 implementation is a mock station only; the wire
-contract must not change when the real Franka station lands.
+client (`threepio`). It is additive within major version 1: optional fields,
+new error codes and new capability-gated messages may be added, but existing
+messages, fields and timing rules do not change. Anything not written here is
+an implementation decision; an implementer who needs a change reports it
+instead of editing this file.
 
-Anything not written here is an implementation decision. If an implementer
-needs to change this file, they report it to the lead instead of changing it.
-
-**Additive M4 changes (2026-12):** `hardware_fault` (recoverable) and the
-optional `spec_response.data.lifecycle` object. No existing message, field, or
-timing rule changed; a v1.0 client still connects and runs.
-
-**Additive next-session changes (2026-12):** the manifest value
-`observation/joint_target` (the last commanded joint target) and
-`spec_response.data.cadence` (`"clock"`, the default, or `"client"`, opt-in via
-`[server] cadence`). A v1.0 client ignores both; the default timing rules below
-are unchanged.
+The current station implements the base contract plus these additive fields,
+described where they occur below: the manifest key `observation/joint_target`,
+`spec_response.data.lifecycle`, `spec_response.data.cadence`, and the
+recoverable error code `hardware_fault`. A v1.0 client that ignores them still
+connects and runs.
 
 ---
 
@@ -63,7 +59,8 @@ Header size is `24 + key_len` bytes. The payload length is implied by
 
 `reset`, `step`, and `spec` carry `"seq"`: an integer in `0..2**64-1`.
 `hello` and `close` carry no `seq`. The station echoes the request's `seq`
-as `request_seq`; M0 does not enforce that the client increments it by one.
+as `request_seq`; the station does not enforce that the client increments it
+by one.
 A `step` before the session's first `reset` is a `protocol` error (the
 request has no tick sequence to belong to).
 
@@ -78,9 +75,8 @@ request has no tick sequence to belong to).
 
 `rate_hz` is the requested control rate. The station may clamp it and reports
 the effective rate in the manifest. `config.image_width`/`image_height` are
-the requested stream resolution; the station may clamp them. In M0 the mock
-station reports its configured values and does not negotiate; runtime clamping
-lands with the hardware station in M1.
+the requested stream resolution. The station serves the camera sizes in its
+manifest; the request values are informational and do not resize the stream.
 
 ### `reset`
 
@@ -178,11 +174,11 @@ replace an observation.
           "build": {"artoo": "0.1.0", "protocol": "1.0"}}}
 ```
 
-`lifecycle` is additive (M4): `state` is one of `boot`, `warming`, `ready`,
+`lifecycle` is additive: `state` is one of `boot`, `warming`, `ready`,
 `active`, `idle`, `fault`, `closing`; the counters and timings are station
 diagnostics. A client that does not know the object ignores it.
 
-`cadence` is additive (next session): `"clock"` is the default fixed-grid
+`cadence` is additive: `"clock"` is the default fixed-grid
 behaviour described in §7; `"client"` is the opt-in mode in which the station
 applies each step on arrival and answers immediately, and the client owns the
 period. `achieved_rate_hz`, `n_ticks` and `late_actions` count every step
@@ -200,10 +196,9 @@ reconnect and retry (for example `hardware_fault` after the bench is fixed).
 The WebSocket close code is a normal `1000`; the error code is in the message,
 not in the close frame.
 
-M4 adds one recoverable code, `hardware_fault`, and the additive
-`spec_response.data.lifecycle` object. Existing messages, fields, and their
-semantics are unchanged; a 1.0 client that sees an unknown error code maps it
-to its generic station error.
+`hardware_fault` is the one recoverable code. Existing messages, fields, and
+their semantics are unchanged; a 1.0 client that sees an unknown error code
+maps it to its generic station error.
 
 A non-finite number in a JSON message is rejected by the codec and reported as
 `protocol`, not `invalid_action`, because it cannot reach the action parser.
@@ -265,7 +260,7 @@ Sent in response to `close`; the server closes after it.
 
 ---
 
-## 6. Action semantics (M0 mock station)
+## 6. Action semantics
 
 The mock applies DROID's action convention so clients can be developed
 against realistic values:
@@ -310,15 +305,14 @@ bounded readiness timeout for that wait (see `threepio.Robot`).
   reset-to-first-tick interval is included); it is `0.0` with fewer than two
   intervals.
 
-**Client cadence (additive, `[server] cadence = "client"`).** The station
+**Client cadence (`[server] cadence = "client"`).** The station
 applies every step on arrival and sends the observation immediately; it does
 not wait for a grid boundary and does not emit or count `late_action`. The
 client owns the loop period. Because the observation is then captured at the
 apply, a client that needs a fresh state at its next cycle start should send a
 hold step (`action: null`, which reuses the previous target) and read the
-observation from that response; the m3_policy neodroid adapter does this when
-the `spec` reports `cadence: "client"`. The default remains `"clock"` and the
-§7 rules above are exactly the clock behaviour.
+observation from that response. The default remains `"clock"` and the §7 rules
+above are exactly the clock behaviour.
 
 ---
 
@@ -352,12 +346,12 @@ Client exception mapping (implemented in `threepio`):
 2. Client sends `hello`. Server checks `api_version` major == `1`; replies
    `welcome` with the manifest, or `error`.
 3. Client may send `reset` (recommended first request) and `step` requests.
-   With the M4 lifecycle station, the hardware may still be warming; `reset`
-   waits for it and returns `hardware_fault` if the warm fails.
+   The hardware may still be warming; `reset` waits for it and returns
+   `hardware_fault` if the warm fails.
 4. Client sends `close`; server replies `closed` and closes.
 5. If the client disappears, the server drops the session, parks and keeps the
    hardware warm for the configured idle grace, then releases it and returns to
-   "waiting for a client". The M0 mock has no hardware to release.
+   "waiting for a client". The mock station has no hardware to release.
 
 Only one client may own a session. A second connection receives
 `session_busy` and is closed immediately.

@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
-"""M1 hardware acceptance check for the real `artoo` station. Run on `bb8`.
+"""Hardware acceptance check for the real `artoo` station. Run on `bb8`.
 
 It exercises the arm and cameras directly through the frozen hardware ports:
 connect, recover, collision behaviour, reset, a 15 Hz hold, a small step, and
 two camera streams. It prints one JSON object and exits 0 only if every
-acceptance bound in `docs/m1.md` passes.
+acceptance bound passes.
 
     uv run python scripts/hardware_check.py --yes \
         --wrist-serial 12345678 --exterior-serial 87654321

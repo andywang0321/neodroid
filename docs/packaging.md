@@ -8,7 +8,7 @@ meant to be installed by a user:
 | distribution | import | who installs it | dependencies |
 |---|---|---|---|
 | `neodroid-threepio` | `threepio` | researchers running policies | `neodroid-protocol`, `numpy`, `websocket-client` |
-| `neodroid-artoo` | `artoo` | **nobody, directly**: it ships inside the station container image | `neodroid-protocol`, `numpy`, `websockets`, later `franky`/ZED/Robotiq |
+| `neodroid-artoo` | `artoo` | **nobody, directly**: it is installed on the station host from the repo | `neodroid-protocol`, `numpy`, `websockets`, plus the hardware SDKs installed by hand |
 | `neodroid-protocol` | `neodroid_protocol` | nobody, directly: pulled by both of the above | stdlib only |
 
 ### Install matrix
@@ -16,7 +16,7 @@ meant to be installed by a user:
 | you are | run | get |
 |---|---|---|
 | writing a policy | `uv add neodroid-threepio` (or `pip install neodroid-threepio`) | client only: numpy, a WebSocket client, and the stdlib-only protocol |
-| running a station | use the `artoo` container image (M1). Do **not** `pip install neodroid-artoo` | the station with its pinned hardware stack |
+| running a station | follow [`hardware-deploy.md`](hardware-deploy.md) on `bb8`. Do **not** `pip install neodroid-artoo` | the station with its pinned hardware stack |
 | developing this repo | `git clone`, `uv sync --group dev` | all three members + dev tools |
 
 Verified [V] by installing the built client wheel into a clean venv:
@@ -43,7 +43,8 @@ artoo installed: False      websockets installed: False
   fourth distribution just to redirect.
 - **`neodroid-artoo` is not published.** Publishing it would imply
   `pip install neodroid-artoo` works on an ordinary machine. It does not;
-  it needs the hardware stack. The supported deployment is the image.
+  it needs the hardware stack. The supported deployment is the host install in
+  [`hardware-deploy.md`](hardware-deploy.md).
 - `neodroid-protocol` is a real distribution rather than vendored code in
   both packages, because duplicating the contract is exactly how the old
   `n-droids` protocol drifted between `r2d2` and `c3po`.
@@ -80,4 +81,4 @@ uv pip install --python /tmp/client-check/bin/python --find-links dist neodroid-
 uv publish dist/neodroid_threepio-* dist/neodroid_protocol-*
 ```
 
-Do not publish `neodroid-artoo`; ship it in the station image instead.
+Do not publish `neodroid-artoo`; deploy it on the station host instead.

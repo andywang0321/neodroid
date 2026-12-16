@@ -128,7 +128,7 @@ class CameraFrame:
 
 
 class ArmPort(Protocol):
-    """The arm boundary the station owns; see `docs/m1.md`."""
+    """The arm boundary the station owns; see `docs/architecture.md`."""
 
     def connect(self) -> HardwareFault | None: ...
 
@@ -168,7 +168,7 @@ class CameraPort(Protocol):
 
 
 class GripperPort(Protocol):
-    """The gripper boundary; M1 only echoes the commanded opening."""
+    """The gripper boundary; 0 = open, 1 = closed."""
 
     def connect(self) -> HardwareFault | None: ...
 

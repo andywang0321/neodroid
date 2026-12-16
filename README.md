@@ -4,31 +4,17 @@ A server/client control package that runs DROID-trained policies on a Franka
 Panda station, replacing the deprecated Polymetis controller with `franky`.
 
 - **`artoo`** — the station server. Runs on the robot PC (`bb8`), owns the
-  hardware, and speaks the wire protocol. M0 shipped the mock station; M1
-  ships the real Franka + ZED station (validated on `bb8`, 2026-12-03).
+  arm, the two ZED cameras and the Robotiq 2F-85, and serves one client at a
+  time.
 - **`threepio`** — the client. Ultra-light (numpy + a WebSocket client). The
   user-facing surface is `Robot.reset()` / `Robot.step(action)`.
-- **`neodroid-protocol`** — the frozen wire contract (stdlib only).
+- **`neodroid-protocol`** — the wire contract (stdlib only).
 
-The design record lives in [`../design/01-architecture.md`](../design/01-architecture.md).
-The A/B evidence plan lives in [`../validation/`](../validation/), with the
-current runbooks in
-[`validation/polymetis_reference/`](../validation/polymetis_reference/).
-
-**Status.** M1 complete: real Franka Panda station through `franky` with two
-ZED RGB8 streams, validated on `bb8` (reset, 15 Hz hold/step, timing telemetry,
-clean shutdown, unchanged client). M2 is complete: the M2B target-tracking
-replay passes (smooth clean; step with one documented target-saturation tick),
-with velocity replay kept as a stress test and torque parity unmeasured
-([`docs/m2.md`](docs/m2.md)). M3 is complete: the Robotiq gripper backend is in
-`artoo`, the neodroid-side π0.5-DROID runner and DROID camera bridge are in the
-standalone [`m3_policy`](../m3_policy/README.md) scratch project, and the
-operator's pilot showed both stacks succeeding on a block and failing similarly
-on a tomato ([`docs/m3.md`](docs/m3.md)). M4 is the always-on station lifecycle:
-`artoo` listens before hardware, warms in the background, idles warm, and
-recovers from faults ([`docs/m4.md`](docs/m4.md),
-[`docs/lifecycle.md`](docs/lifecycle.md)). Recording/teleop and packaging are
-later milestones; no recording yet.
+The station is real and hardware-validated on `bb8`: DROID's impedance control
+law, the 15 Hz policy loop, and an always-on lifecycle that warms, parks and
+recovers without restarting the process. **Next is M5 — dataset recording and
+SpaceMouse teleoperation**; the design is in progress under
+[`../design/`](../design/).
 
 ## Install
 
@@ -63,23 +49,30 @@ with Robot(host="127.0.0.1", rate=15.0) as robot:
 PY
 ```
 
+## Docs
+
+| path | contents |
+|---|---|
+| [`docs/architecture.md`](docs/architecture.md) | the system: controller, action semantics, observations, timing, lifecycle, safety |
+| [`docs/contract.md`](docs/contract.md) | the wire contract: transport, messages, manifest, errors |
+| [`docs/lifecycle.md`](docs/lifecycle.md) | the always-on station: states, configuration, expected timings |
+| [`docs/hardware-deploy.md`](docs/hardware-deploy.md) | `bb8` installation, preflight, run, troubleshooting |
+| [`docs/packaging.md`](docs/packaging.md) | distributions, versioning, release checklist |
+| [`../design/`](../design/) | current design notes (M5) |
+
+Completed-milestone records and validation evidence live in the workspace
+archive, outside this repository: `../archive/`.
+
 ## Layout
 
 | path | contents |
 |---|---|
-| `docs/contract.md` | the frozen wire contract (transport, messages, manifest, errors) |
-| `docs/m1.md` | M1 scope, hardware facts, design, and acceptance evidence |
-| `docs/m2.md` | M2 replay A/B design and the M2B large-amplitude round |
-| `docs/m3.md` | M3 scope, result, and M4 handoff |
-| `docs/m4.md` | M4 scope, acceptance, and lifecycle decisions |
-| `docs/lifecycle.md` | lifecycle state diagram, config, and bb8 checklist |
-| `docs/cleanup.md` | post-M3 repo, `bb8`, and `chopper` cleanup |
-| `docs/archive/` | completed M0/M2 records and the old three-track M4 draft |
 | `packages/neodroid-protocol` | `neodroid_protocol`: types, codec, manifest |
-| `packages/neodroid-artoo` | `artoo`: mock and real station backends |
-| `packages/neodroid-threepio` | `threepio`: client |
+| `packages/neodroid-artoo` | `artoo`: station, hardware backends, lifecycle server, mock |
+| `packages/neodroid-threepio` | `threepio`: the client |
 | `tests/` | cross-package architecture tests |
-| `scripts/check.sh` | the proving command |
+| `scripts/` | `check.sh`, station smoke and hardware checks |
+| `docs/` | architecture, contract, operator notes |
 
 ## Conventions
 

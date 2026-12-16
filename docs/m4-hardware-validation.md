@@ -183,7 +183,7 @@ Record: `artoo exit=0`, the client saw a disconnect, and after the stop:
 ```bash
 pgrep -af 'artoo --config' || echo "no artoo"
 ss -ltn | grep ':9090' || echo "port 9090 closed"
-ss -tn | grep '172.16.0.2' || echo "arm connection closed"
+ss -tn | grep '172.16.0.2:1337' || echo "FCI connection closed (443 is the arm web, not FCI)"
 ```
 
 ---
@@ -217,7 +217,7 @@ After the 13 s, on **S** (before any client connects):
 ```bash
 PID=$(cat /tmp/artoo-m4.pid)
 pgrep -af artoo | grep "$PID" && echo "artoo still up"
-ss -tn | grep '172.16.0.2' || echo "arm connection closed after grace"
+ss -tn | grep '172.16.0.2:1337' || echo "FCI connection closed after grace (443 is the arm web, not FCI)"
 ls -l "/proc/$PID/fd" | grep -c 'bus/usb' || true
 ```
 
@@ -244,13 +244,25 @@ triggering the warm (the handshake's `try_reserve` starts it). Record that.
 
 ```bash
 .venv/bin/python - <<'PY'
-from threepio import Robot
-with Robot(host="10.42.0.1", port=9090) as r:
-    obs = r.reset()   # waits for the warm triggered from BOOT
-    r.step([0.0] * 8)
+import time
+from threepio import Robot, SessionBusy
+time.sleep(1)  # a just-closed client releases its slot asynchronously
+for attempt in (1, 2):
+    try:
+        with Robot(host="10.42.0.1", port=9090) as r:
+            obs = r.reset()   # waits for the warm triggered from BOOT
+            r.step([0.0] * 8)
+        break
+    except SessionBusy:
+        if attempt == 2:
+            raise
+        time.sleep(1)
 print("session closed -> idle; run stop_station on S within 10 s")
 PY
 ```
+
+If the first attempt raises `SessionBusy`, the previous (spec-only) client's
+close is still being processed; the one-second retry is expected to succeed.
 
 Immediately on **S**:
 
@@ -286,7 +298,9 @@ Record: `artoo exit=0`; the warm takes seconds, so at 0.5 s the station is in
 WARMING.
 
 Also check after each stop: `pgrep -af 'artoo --config'` empty, port 9090
-closed, no `172.16.0.2` connection.
+closed, no `172.16.0.2:1337` FCI connection. The arm's `172.16.0.2:443`
+connections are its web/telemetry and stay while the arm is powered; they are
+not the control connection.
 
 ---
 
@@ -328,7 +342,9 @@ finally:
     r.close()
 PY
 .venv/bin/python - <<'PY'
+import time
 from threepio import Robot
+time.sleep(1)  # let the manager finish closing the faulted session
 with Robot(host="10.42.0.1", port=9090) as r:
     print("lifecycle:", r.spec().get("lifecycle"))
 PY
@@ -336,7 +352,9 @@ PY
 
 Record: `hardware_fault` with `recoverable=True`; the spec state `fault` and
 `last_error`; on **S** `pgrep -af 'artoo --config'` still shows the same PID.
-Do not restart `artoo`.
+Do not restart `artoo`. A spec taken in the first instant after the error can
+still read `active` while the manager finishes the fault; `last_error` is
+already `session hardware fault`, and the retry below confirms the fault path.
 
 ### Re-plug the Robotiq serial, wait 2 s, then C: the retry (no `wait_ready`)
 
@@ -391,6 +409,12 @@ Record: the same `artoo` PID and process throughout; either the first probe
 recovers or the first gets `hardware_fault` and the second recovers;
 `warm_count` increments; no `artoo` restart.
 
+If the first post-power-cycle `move_to` (reset or park) hits a libfranka reflex
+(`reflex: move_to failed ... joint_motion_generator_acceleration_discontinuity`),
+the station goes to FAULT and stays up; `wait_ready` raises from FAULT, while a
+client `reset()` retries. This was observed once after the arm power-cycle in
+the 2026-12-16 run and is recorded in [`docs/lifecycle.md`](lifecycle.md).
+
 ---
 
 ## 5. Twenty-cycle soak
@@ -414,16 +438,21 @@ with Robot(host="10.42.0.1", port=9090) as r:
     print("before:", r.spec().get("lifecycle"))
 for i in range(20):
     with Robot(host="10.42.0.1", port=9090) as r:
-        r.wait_ready(timeout_s=30)
-        obs = r.reset()
+        obs = r.reset()   # waits for a warm; from FAULT this retries
         for _ in range(3):
             obs = r.step([0.0] * 8)
     print(f"cycle {i+1}/20  tick {obs['neodroid/tick']}", flush=True)
+time.sleep(1)  # let the last close/park finish before the after spec
 with Robot(host="10.42.0.1", port=9090) as r:
     print("after:", r.spec().get("lifecycle"))
 print("20 cycles in", round(time.monotonic() - t0, 1), "s")
 PY
 ```
+
+Do not call `wait_ready` in this loop: from FAULT it raises and does not
+trigger the retry; `reset()` waits for the warm and retries from FAULT. (The
+first attempt after the arm power-cycle hit a one-off park reflex; the first
+`reset()` here retries it.)
 
 Then on **S**:
 
@@ -438,10 +467,13 @@ Record the **before/after deltas** from the two spec lines: `warm_count` +0,
 `close_count` +0, `park_count` +20 (this process may already show more than one
 warm/close from the fault and power-cycle phases; compare with its `before`
 line, not with 1), RSS/fd/thread count before vs after, and the idle CPU
-snapshot. (The `before`/`after` spec lines are taken on C while the station is
-IDLE; a client connection in IDLE/READY does not re-warm.) If the grace expired
-during the soak, `warm_count` would increment — with `idle_grace_s = 300` and
-quick cycles it should not.
+snapshot. The immediate after spec can show `state: active` and `park_count`
+one short because the last close/park is still finishing; the `time.sleep(1)`
+above lets it settle (the next `before` shows the full +20). (The
+`before`/`after` spec lines are taken on C while the station is IDLE; a client
+connection in IDLE/READY does not re-warm.) If the grace expired during the
+soak, `warm_count` would increment — with `idle_grace_s = 300` and quick cycles
+it should not.
 
 ---
 

@@ -73,32 +73,33 @@ class TestReset(unittest.TestCase):
 
 
 class TestStep(unittest.TestCase):
-    def test_step_sends_the_action_and_returns_the_next_observation(self) -> None:
+    def ready_script(self, steps: int = 1) -> list[str | bytes]:
         script = [support.welcome_message(), *support.observation_script(0, tick=0)]
-        script += support.observation_script(1, tick=1)
-        transport = support.ScriptedTransport(script)
+        for tick in range(1, steps + 1):
+            script += support.observation_script(tick, tick=tick)
+        return script
+
+    def test_step_sends_the_action_and_returns_the_next_observation(self) -> None:
+        transport = support.ScriptedTransport(self.ready_script())
         with make_robot(transport) as robot:
             robot.reset()
             obs = robot.step([0.1] * 8)
         message = transport.sent_messages[2]
-        self.assertEqual(message["type"], "step")
-        self.assertEqual(message["seq"], 1)
-        self.assertEqual(message["action"], [0.1] * 8)
+        self.assertEqual(message, {"type": "step", "seq": 1, "action": [0.1] * 8, "action_mode": "joint_velocity"})
         self.assertEqual(obs["neodroid/tick"], 1)
         self.assertEqual(obs["neodroid/request_seq"], 1)
         self.assertEqual(obs["neodroid/prev_action_seq"], 1)
         self.assertEqual(obs["neodroid/prev_action_t_apply_ns"], 123450000)
 
     def test_step_accepts_a_plain_list_of_eight_floats(self) -> None:
-        script = [support.welcome_message(), *support.observation_script(0, tick=0)]
-        script += support.observation_script(1, tick=1)
-        transport = support.ScriptedTransport(script)
+        transport = support.ScriptedTransport(self.ready_script())
         with make_robot(transport) as robot:
             robot.reset()
             robot.step([0.0] * 8)
         self.assertEqual(transport.sent_messages[2]["action"], [0.0] * 8)
+        self.assertEqual(transport.sent_messages[2]["action_mode"], "joint_velocity")
 
-    def test_step_none_sends_a_null_action(self) -> None:
+    def test_step_none_sends_a_null_action_without_a_mode(self) -> None:
         script = [support.welcome_message(), *support.observation_script(0, tick=0)]
         script += support.observation_script(1, tick=1, prev_action=None)
         transport = support.ScriptedTransport(script)
@@ -106,18 +107,90 @@ class TestStep(unittest.TestCase):
             robot.reset()
             obs = robot.step(None)
         message = transport.sent_messages[2]
-        self.assertIn("action", message)
-        self.assertIsNone(message["action"])
+        self.assertEqual(message, {"type": "step", "seq": 1, "action": None})
+        self.assertNotIn("action_mode", message)
         self.assertEqual(obs["neodroid/prev_action_seq"], -1)
 
-    def test_step_accepts_the_named_dict(self) -> None:
-        script = [support.welcome_message(), *support.observation_script(0, tick=0)]
+    def test_step_none_ignores_the_mode_argument(self) -> None:
+        transport = support.ScriptedTransport(self.ready_script())
+        with make_robot(transport) as robot:
+            robot.reset()
+            robot.step(None, action_mode="cartesian_velocity")
+        self.assertEqual(transport.sent_messages[2], {"type": "step", "seq": 1, "action": None})
+
+    def test_step_accepts_the_joint_named_dict(self) -> None:
+        transport = support.ScriptedTransport(self.ready_script())
+        with make_robot(transport) as robot:
+            robot.reset()
+            robot.step({"arm.joint_velocity": [0.0] * 7, "gripper.position": 0.5})
+        message = transport.sent_messages[2]
+        self.assertEqual(message["action"], [0.0] * 7 + [0.5])
+        self.assertEqual(message["action_mode"], "joint_velocity")
+
+    def test_step_sends_cartesian_mode_explicitly(self) -> None:
+        transport = support.ScriptedTransport(self.ready_script())
+        with make_robot(transport) as robot:
+            robot.reset()
+            robot.step([0.1] * 7, action_mode="cartesian_velocity")
+        self.assertEqual(
+            transport.sent_messages[2],
+            {"type": "step", "seq": 1, "action": [0.1] * 7, "action_mode": "cartesian_velocity"},
+        )
+
+    def test_step_accepts_a_numpy_cartesian_vector(self) -> None:
+        transport = support.ScriptedTransport(self.ready_script())
+        with make_robot(transport) as robot:
+            robot.reset()
+            robot.step(np.array([0.25] * 7, dtype=np.float32), action_mode="cartesian_velocity")
+        message = transport.sent_messages[2]
+        self.assertEqual(message["action"], [0.25] * 7)
+        self.assertEqual(message["action_mode"], "cartesian_velocity")
+
+    def test_step_accepts_the_cartesian_named_dict(self) -> None:
+        transport = support.ScriptedTransport(self.ready_script())
+        with make_robot(transport) as robot:
+            robot.reset()
+            robot.step({"arm.cartesian_velocity": [0.2] * 6, "gripper.position": 0.25})
+        message = transport.sent_messages[2]
+        self.assertEqual(message["action"], [0.2] * 6 + [0.25])
+        self.assertEqual(message["action_mode"], "cartesian_velocity")
+
+    def test_explicit_joint_mode_travels_on_the_wire(self) -> None:
+        transport = support.ScriptedTransport(self.ready_script())
+        with make_robot(transport) as robot:
+            robot.reset()
+            robot.step([0.0] * 8, action_mode="joint_velocity")
+        self.assertEqual(transport.sent_messages[2]["action_mode"], "joint_velocity")
+
+    def test_an_extra_advertised_mode_uses_its_declared_shape(self) -> None:
+        manifest = support.manifest_dict()
+        manifest["action_modes"]["custom"] = {
+            "shape": [3],
+            "dtype": "float32",
+            "names": ["a", "b", "gripper_position"],
+            "frame": "base",
+            "normalization": "max_abs",
+            "scales": [0.1, 0.1],
+        }
+        script = [support.welcome_message(manifest), *support.observation_script(0, tick=0)]
         script += support.observation_script(1, tick=1)
         transport = support.ScriptedTransport(script)
         with make_robot(transport) as robot:
             robot.reset()
-            robot.step({"arm.joint_velocity": [0.0] * 7, "gripper.position": 0.5})
-        self.assertEqual(transport.sent_messages[2]["action"], [0.0] * 7 + [0.5])
+            robot.step([0.1, 0.2, 0.3], action_mode="custom")
+        message = transport.sent_messages[2]
+        self.assertEqual(message["action"], [0.1, 0.2, 0.3])
+        self.assertEqual(message["action_mode"], "custom")
+
+    def test_a_session_can_mix_modes_step_by_step(self) -> None:
+        transport = support.ScriptedTransport(self.ready_script(steps=2))
+        with make_robot(transport) as robot:
+            robot.reset()
+            robot.step([0.0] * 8)
+            robot.step([0.1] * 7, action_mode="cartesian_velocity")
+        steps = [message for message in transport.sent_messages if message["type"] == "step"]
+        self.assertEqual([message["action_mode"] for message in steps], ["joint_velocity", "cartesian_velocity"])
+        self.assertEqual((len(steps[0]["action"]), len(steps[1]["action"])), (8, 7))
 
     def test_twenty_steps_increment_ticks(self) -> None:
         script = [support.welcome_message(), *support.observation_script(0, tick=0)]

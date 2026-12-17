@@ -36,8 +36,28 @@ class StationError(ThreepioError):
         self.recoverable = recoverable
 
 
+class RecordingError(ThreepioError):
+    """The station refused a recording request; the session stays open."""
+
+    recoverable = True
+
+    def __init__(self, code: str, message: str) -> None:
+        super().__init__(f"{code}: {message}" if message else code)
+        self.code = code
+        self.message = message
+
+
+class DatasetError(ThreepioError):
+    """The dataset service refused a request (HTTP error) or is unavailable."""
+
+    def __init__(self, message: str, status: int | None = None) -> None:
+        super().__init__(message)
+        self.message = message
+        self.status = status
+
+
 _SESSION_BUSY = "session_busy"
-_PROTOCOL_CODES = frozenset({"api_version", "protocol", "invalid_action"})
+_PROTOCOL_CODES = frozenset({"api_version", "protocol", "invalid_action", "unsupported_mode"})
 _ACTION_TIMEOUT = "action_timeout"
 
 
@@ -53,6 +73,16 @@ def error_from_message(message: Mapping[str, Any]) -> ThreepioError:
     if code == _ACTION_TIMEOUT:
         return ActionTimeout(text or code)
     return StationError(code, text, recoverable)
+
+
+def recording_error_from_message(message: Mapping[str, Any]) -> RecordingError:
+    """Map one wire ``recording_error`` message (contract §4) to ``RecordingError``."""
+    code = _string_field(message, "code", required=True)
+    text = _string_field(message, "message", required=False)
+    sequence = message.get("request_seq")
+    if isinstance(sequence, bool) or not isinstance(sequence, int):
+        raise ProtocolError("recording_error field 'request_seq' must be an integer")
+    return RecordingError(code, text)
 
 
 def _string_field(message: Mapping[str, Any], key: str, required: bool) -> str:

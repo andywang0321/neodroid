@@ -9,10 +9,16 @@ import numpy as np
 import threepio
 from threepio.droid import (
     ACTION_SIZE,
+    CARTESIAN_SIZE,
+    CARTESIAN_VELOCITY_KEY,
+    CARTESIAN_VELOCITY_MODE,
+    DEFAULT_ACTION_MODE,
     GRIPPER_KEY,
     JOINT_VELOCITY_KEY,
+    JOINT_VELOCITY_MODE,
     OPENPI_OBSERVATION_KEYS,
     action_from,
+    action_vector,
     to_action_dict,
     to_openpi,
 )
@@ -98,6 +104,67 @@ class TestActionRejection(unittest.TestCase):
         self.assert_rejected({JOINT_VELOCITY_KEY: [0.0] * 7, GRIPPER_KEY: 0.0, "extra": 1})
         self.assert_rejected({JOINT_VELOCITY_KEY: [0.0] * 7})
         self.assert_rejected({GRIPPER_KEY: 0.0})
+
+
+class TestActionModes(unittest.TestCase):
+    def test_mode_constants_name_the_wire_modes(self) -> None:
+        self.assertEqual(DEFAULT_ACTION_MODE, JOINT_VELOCITY_MODE)
+        self.assertEqual(JOINT_VELOCITY_MODE, "joint_velocity")
+        self.assertEqual(CARTESIAN_VELOCITY_MODE, "cartesian_velocity")
+        self.assertEqual(CARTESIAN_VELOCITY_KEY, "arm.cartesian_velocity")
+
+    def test_cartesian_vector_needs_the_cartesian_mode(self) -> None:
+        action = action_from([0.1] * CARTESIAN_SIZE, CARTESIAN_VELOCITY_MODE)
+        self.assertEqual(action.shape, (CARTESIAN_SIZE,))
+        self.assertEqual(action[0], 0.1)
+
+    def test_joint_vector_with_the_cartesian_mode_is_rejected(self) -> None:
+        with self.assertRaises(threepio.ProtocolError):
+            action_from([0.1] * ACTION_SIZE, CARTESIAN_VELOCITY_MODE)
+
+    def test_cartesian_dict_selects_its_own_mode(self) -> None:
+        action = action_from({CARTESIAN_VELOCITY_KEY: [0.2] * 6, GRIPPER_KEY: 0.3})
+        self.assertEqual(action.shape, (CARTESIAN_SIZE,))
+        self.assertEqual(action.tolist(), [0.2] * 6 + [0.3])
+
+    def test_joint_dict_with_an_explicit_cartesian_mode_conflicts(self) -> None:
+        with self.assertRaises(threepio.ProtocolError):
+            action_from({JOINT_VELOCITY_KEY: [0.0] * 7, GRIPPER_KEY: 0.0}, CARTESIAN_VELOCITY_MODE)
+
+    def test_cartesian_dict_with_a_joint_sized_arm_is_rejected(self) -> None:
+        with self.assertRaises(threepio.ProtocolError):
+            action_from({CARTESIAN_VELOCITY_KEY: [0.0] * 7, GRIPPER_KEY: 0.0})
+
+    def test_dict_with_both_arm_keys_is_rejected(self) -> None:
+        action = {
+            JOINT_VELOCITY_KEY: [0.0] * 7,
+            CARTESIAN_VELOCITY_KEY: [0.0] * 6,
+            GRIPPER_KEY: 0.0,
+        }
+        with self.assertRaises(threepio.ProtocolError):
+            action_from(action)
+
+    def test_unknown_mode_is_rejected(self) -> None:
+        with self.assertRaises(threepio.ProtocolError):
+            action_from([0.0] * ACTION_SIZE, "teleport")
+
+    def test_to_action_dict_round_trips_in_cartesian_mode(self) -> None:
+        source = np.arange(CARTESIAN_SIZE, dtype=np.float64) / 8.0
+        named = to_action_dict(source, CARTESIAN_VELOCITY_MODE)
+        self.assertEqual(set(named), {CARTESIAN_VELOCITY_KEY, GRIPPER_KEY})
+        self.assertEqual(len(named[CARTESIAN_VELOCITY_KEY]), 6)
+        np.testing.assert_allclose(action_from(named), source)
+
+    def test_to_action_dict_infers_a_cartesian_dict(self) -> None:
+        source = {CARTESIAN_VELOCITY_KEY: (0.5,) * 6, GRIPPER_KEY: 0.25}
+        named = to_action_dict(source)
+        self.assertEqual(set(named), {CARTESIAN_VELOCITY_KEY, GRIPPER_KEY})
+        self.assertEqual(named[GRIPPER_KEY], 0.25)
+
+    def test_action_vector_validates_the_size(self) -> None:
+        self.assertEqual(action_vector([1.0, 2.0, 3.0], 3).tolist(), [1.0, 2.0, 3.0])
+        with self.assertRaises(threepio.ProtocolError):
+            action_vector([1.0, 2.0], 3)
 
 
 if __name__ == "__main__":

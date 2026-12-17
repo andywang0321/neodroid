@@ -32,7 +32,7 @@ def manifest_dict() -> dict[str, Any]:
         "station": "mock",
         "api_version": "2.0",
         "rate_hz": 15.0,
-        "capabilities": ["reset", "step", "spec"],
+        "capabilities": ["reset", "step", "spec", "record", "datasets"],
         "action_modes": _action_modes(),
         "observations": _observation_specs(),
         "diagnostics": _diagnostic_specs(),

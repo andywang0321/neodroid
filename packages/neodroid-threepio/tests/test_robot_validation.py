@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import unittest
+from typing import Any
 
 import threepio
 from neodroid_protocol.codec import dumps
@@ -19,28 +20,72 @@ def ready_script() -> list[str | bytes]:
     return [support.welcome_message(), *support.observation_script(0, tick=0)]
 
 
+def joint_only_manifest() -> dict[str, Any]:
+    data = support.manifest_dict()
+    del data["action_modes"]["cartesian_velocity"]
+    return data
+
+
 class TestActionRejectionBeforeSend(unittest.TestCase):
-    def assert_not_sent(self, action: object) -> None:
+    def assert_not_sent(self, action: object, action_mode: str = "joint_velocity") -> None:
         transport = support.ScriptedTransport(ready_script())
         with make_robot(transport) as robot:
             robot.reset()
             sent_after_reset = len(transport.sent)
             with self.assertRaises(threepio.ProtocolError):
-                robot.step(action)
+                robot.step(action, action_mode=action_mode)
             self.assertEqual(len(transport.sent), sent_after_reset)
 
     def test_wrong_length(self) -> None:
         self.assert_not_sent([0.0] * 7)
+        self.assert_not_sent([0.0] * 9)
+        self.assert_not_sent([0.0] * 8, "cartesian_velocity")
+        self.assert_not_sent([0.0] * 6, "cartesian_velocity")
 
     def test_non_finite(self) -> None:
         self.assert_not_sent([0.0] * 7 + [float("nan")])
         self.assert_not_sent([0.0] * 7 + [float("inf")])
+        self.assert_not_sent([0.0] * 6 + [float("nan")], "cartesian_velocity")
 
     def test_unknown_dict_key(self) -> None:
         self.assert_not_sent({"arm.joint_velocity": [0.0] * 7, "gripper.position": 0.0, "extra": 1})
+        self.assert_not_sent({"arm.cartesian_velocity": [0.0] * 6, "gripper.position": 0.0, "extra": 1})
+
+    def test_dict_with_both_arm_keys_is_rejected(self) -> None:
+        action = {
+            "arm.joint_velocity": [0.0] * 7,
+            "arm.cartesian_velocity": [0.0] * 6,
+            "gripper.position": 0.0,
+        }
+        self.assert_not_sent(action)
+
+    def test_dict_without_an_arm_key_is_rejected(self) -> None:
+        self.assert_not_sent({"gripper.position": 0.0})
+
+    def test_dict_arm_vector_must_match_its_mode(self) -> None:
+        self.assert_not_sent({"arm.cartesian_velocity": [0.0] * 7, "gripper.position": 0.0})
+
+    def test_dict_mode_must_not_conflict_with_the_explicit_mode(self) -> None:
+        action = {"arm.joint_velocity": [0.0] * 7, "gripper.position": 0.0}
+        self.assert_not_sent(action, "cartesian_velocity")
 
     def test_not_an_action(self) -> None:
         self.assert_not_sent("hold")
+
+    def test_non_string_mode_is_rejected(self) -> None:
+        self.assert_not_sent([0.0] * 8, 3)  # type: ignore[arg-type]
+
+    def test_unadvertised_mode_is_rejected_before_send(self) -> None:
+        for mode in ("cartesian_velocity", "teleport"):
+            with self.subTest(mode=mode):
+                script = [support.welcome_message(joint_only_manifest()), *support.observation_script(0, tick=0)]
+                transport = support.ScriptedTransport(script)
+                with make_robot(transport) as robot:
+                    robot.reset()
+                    sent_after_reset = len(transport.sent)
+                    with self.assertRaises(threepio.ProtocolError):
+                        robot.step([0.1] * 7, action_mode=mode)
+                    self.assertEqual(len(transport.sent), sent_after_reset)
 
 
 class TestObservationRejection(unittest.TestCase):
@@ -150,7 +195,7 @@ class TestWireErrorMapping(unittest.TestCase):
         self.assertIsInstance(self.assert_wire_error("action_timeout"), threepio.ActionTimeout)
 
     def test_protocol_errors(self) -> None:
-        for code in ("protocol", "invalid_action"):
+        for code in ("protocol", "invalid_action", "unsupported_mode"):
             self.assertIsInstance(self.assert_wire_error(code), threepio.ProtocolError, code)
 
     def test_session_busy_after_connect(self) -> None:

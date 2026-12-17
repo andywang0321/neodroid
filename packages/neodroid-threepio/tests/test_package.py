@@ -21,10 +21,21 @@ class TestPackage(unittest.TestCase):
             "ProtocolError",
             "ActionTimeout",
             "StationError",
+            "RecordingError",
+            "DatasetError",
+            "RecordingHandle",
+            "DEFAULT_ACTION_MODE",
+            "JOINT_VELOCITY_MODE",
+            "CARTESIAN_VELOCITY_MODE",
         ):
             self.assertTrue(hasattr(threepio, name), name)
         self.assertTrue(issubclass(threepio.SessionBusy, threepio.ThreepioError))
-        self.assertGreaterEqual(set(threepio.__all__), {"Robot", "ChunkedPolicy", "SessionBusy"})
+        self.assertGreaterEqual(
+            set(threepio.__all__),
+            {"Robot", "ChunkedPolicy", "SessionBusy", "RecordingError", "DatasetError"},
+        )
+        self.assertTrue(issubclass(threepio.RecordingError, threepio.ThreepioError))
+        self.assertTrue(issubclass(threepio.DatasetError, threepio.ThreepioError))
 
 
 if __name__ == "__main__":

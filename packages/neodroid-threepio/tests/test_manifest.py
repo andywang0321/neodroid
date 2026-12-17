@@ -88,6 +88,100 @@ class TestManifestRejection(unittest.TestCase):
         self.assert_rejected(data)
 
 
+class TestActionModeManifest(unittest.TestCase):
+    def test_exposes_action_modes_with_their_specs(self) -> None:
+        manifest = parse_manifest(support.manifest_dict())
+        joint = manifest.action_modes["joint_velocity"]
+        self.assertEqual((joint.shape, joint.frame, joint.normalization), ((8,), "joint", "max_abs"))
+        cartesian = manifest.action_modes["cartesian_velocity"]
+        self.assertEqual(cartesian.shape, (7,))
+        self.assertEqual(cartesian.frame, "base")
+        self.assertEqual(cartesian.normalization, "l2")
+        self.assertEqual(cartesian.scales, (0.075, 0.075, 0.075, 0.15, 0.15, 0.15))
+        self.assertEqual(cartesian.names[-1], "gripper_position")
+
+    def test_exposes_the_recording_block(self) -> None:
+        manifest = parse_manifest(support.manifest_dict())
+        self.assertEqual(manifest.recording.formats, ("v2.1", "v3.0"))
+        self.assertEqual(manifest.recording.datasets_port, 9091)
+
+    def test_a_joint_only_mock_manifest_is_accepted(self) -> None:
+        data = support.manifest_dict()
+        del data["action_modes"]["cartesian_velocity"]
+        data["capabilities"] = ["reset", "step", "spec"]
+        data["recording"] = {"formats": [], "datasets_port": 0}
+        manifest = parse_manifest(data)
+        self.assertNotIn("cartesian_velocity", manifest.action_modes)
+        self.assertEqual(manifest.recording.formats, ())
+        self.assertEqual(manifest.recording.datasets_port, 0)
+
+    def test_missing_default_action_mode_is_rejected(self) -> None:
+        data = support.manifest_dict()
+        del data["action_modes"]["joint_velocity"]
+        with self.assertRaises(threepio.ProtocolError):
+            parse_manifest(data)
+
+    def test_joint_mode_must_be_eight_wide(self) -> None:
+        data = support.manifest_dict()
+        mode = data["action_modes"]["joint_velocity"]
+        mode["shape"] = [9]
+        mode["names"] = [f"joint_velocity_{index}" for index in range(1, 9)] + ["gripper_position"]
+        mode["scales"] = [0.2] * 8
+        with self.assertRaises(threepio.ProtocolError):
+            parse_manifest(data)
+
+    def test_cartesian_mode_must_be_seven_wide(self) -> None:
+        data = support.manifest_dict()
+        mode = data["action_modes"]["cartesian_velocity"]
+        mode["shape"] = [8]
+        mode["names"] = list(mode["names"]) + ["extra"]
+        mode["scales"] = [0.1] * 7
+        with self.assertRaises(threepio.ProtocolError):
+            parse_manifest(data)
+
+    def test_mode_names_must_match_the_shape(self) -> None:
+        data = support.manifest_dict()
+        data["action_modes"]["joint_velocity"]["names"] = ["joint_velocity_1"]
+        with self.assertRaises(threepio.ProtocolError):
+            parse_manifest(data)
+
+
+class TestRecordingManifest(unittest.TestCase):
+    def assert_rejected(self, data: dict[str, Any]) -> None:
+        with self.assertRaises(threepio.ProtocolError):
+            parse_manifest(data)
+
+    def test_record_capability_requires_formats(self) -> None:
+        data = support.manifest_dict()
+        data["recording"] = {"formats": [], "datasets_port": 0}
+        data["capabilities"] = ["reset", "step", "spec", "record"]
+        self.assert_rejected(data)
+
+    def test_formats_require_the_record_capability(self) -> None:
+        data = support.manifest_dict()
+        data["capabilities"] = ["reset", "step", "spec", "datasets"]
+        self.assert_rejected(data)
+
+    def test_datasets_capability_requires_a_port(self) -> None:
+        data = support.manifest_dict()
+        data["recording"] = {"formats": ["v3.0"], "datasets_port": 0}
+        data["capabilities"] = ["reset", "step", "spec", "record", "datasets"]
+        self.assert_rejected(data)
+
+    def test_positive_port_requires_the_datasets_capability(self) -> None:
+        data = support.manifest_dict()
+        data["capabilities"] = ["reset", "step", "spec", "record"]
+        self.assert_rejected(data)
+
+    def test_malformed_recording_block_is_rejected(self) -> None:
+        data = support.manifest_dict()
+        data["recording"] = {"formats": ["v3.0"]}
+        self.assert_rejected(data)
+        data = support.manifest_dict()
+        data["recording"] = {"formats": ["v9.9"], "datasets_port": 9091}
+        self.assert_rejected(data)
+
+
 class TestWelcomeRejection(unittest.TestCase):
     def test_incompatible_welcome_version(self) -> None:
         message = {"type": "welcome", "api_version": "1.0", "manifest": support.manifest_dict()}

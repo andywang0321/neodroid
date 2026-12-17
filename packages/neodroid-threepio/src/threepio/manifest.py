@@ -8,6 +8,7 @@ from typing import Any
 from neodroid_protocol.manifest import manifest_from_dict, validate_manifest
 from neodroid_protocol.types import Manifest, is_compatible_version
 
+from .droid import ACTION_SIZE, CARTESIAN_SIZE, CARTESIAN_VELOCITY_MODE, JOINT_VELOCITY_MODE
 from .exceptions import ProtocolError
 
 CLIENT_DIAGNOSTICS = (
@@ -18,6 +19,10 @@ CLIENT_DIAGNOSTICS = (
     "neodroid/prev_action_seq",
     "neodroid/prev_action_t_apply_ns",
 )
+_MODE_SHAPES = {
+    JOINT_VELOCITY_MODE: (ACTION_SIZE,),
+    CARTESIAN_VELOCITY_MODE: (CARTESIAN_SIZE,),
+}
 
 
 def parse_manifest(data: Mapping[str, Any]) -> Manifest:
@@ -49,9 +54,40 @@ def manifest_from_welcome(message: Mapping[str, Any]) -> Manifest:
 
 
 def _client_problems(manifest: Manifest) -> list[str]:
+    return (
+        _action_mode_problems(manifest)
+        + _diagnostic_problems(manifest)
+        + _camera_problems(manifest)
+        + _recording_problems(manifest)
+    )
+
+
+def _action_mode_problems(manifest: Manifest) -> list[str]:
     problems: list[str] = []
-    problems += _diagnostic_problems(manifest)
-    problems += _camera_problems(manifest)
+    modes = manifest.action_modes
+    if JOINT_VELOCITY_MODE not in modes:
+        problems.append(f"the default action mode {JOINT_VELOCITY_MODE!r} is not advertised")
+    for name, expected in _MODE_SHAPES.items():
+        mode = modes.get(name)
+        if mode is not None and mode.shape != expected:
+            problems.append(f"action mode {name!r} must have shape {list(expected)}, got {list(mode.shape)}")
+    for name, mode in modes.items():
+        width = mode.shape[0] if mode.shape else 0
+        if len(mode.names) != width:
+            problems.append(f"action mode {name!r} names must match its shape, got {len(mode.names)} for {width}")
+        if len(mode.scales) != max(width - 1, 0):
+            problems.append(f"action mode {name!r} scales must cover the non-gripper components")
+    return problems
+
+
+def _recording_problems(manifest: Manifest) -> list[str]:
+    problems: list[str] = []
+    recording = manifest.recording
+    capabilities = manifest.capabilities
+    if ("record" in capabilities) != bool(recording.formats):
+        problems.append("the 'record' capability and a non-empty recording.formats must agree")
+    if ("datasets" in capabilities) != (recording.datasets_port > 0):
+        problems.append("the 'datasets' capability and a positive recording.datasets_port must agree")
     return problems
 
 

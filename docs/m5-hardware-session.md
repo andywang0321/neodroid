@@ -33,6 +33,7 @@ import threepio, pyspacemouse
 print("client ok", threepio.__version__)
 PY
 lsusb | grep -i 3dconnexion || echo "SpaceMouse not found"
+.venv/bin/pyspacemouse --list-connected      # after install: the device should appear
 ```
 
 `pyspacemouse` talks raw HID; if it cannot open the device, check
@@ -104,7 +105,8 @@ cd ~/neodroid
 ```
 
 - `space` resets the arm to the reset pose (and, with `--dataset`, starts the
-  first episode).
+  first episode). The banner shows the connection, cadence, dataset, format
+  and task; the episode index appears on the started/stopped lines.
 - Nudge the SpaceMouse cap: the arm should follow. **Either button** toggles
   the gripper. Which axis is which depends on how the cap is oriented; if a
   direction is reversed, add it to `--invert` (e.g. `--invert x,ry`), quit
@@ -179,13 +181,9 @@ curl -s http://10.42.0.1:9091/datasets | .venv/bin/python -m json.tool
 mkdir -p ~/datasets
 curl -fL -o ~/datasets/pick-block.tar.gz \
   http://10.42.0.1:9091/datasets/pick-block/download
-mkdir -p ~/datasets/pick-block && tar -xzf ~/datasets/pick-block.tar.gz -C ~/datasets/pick-block
+tar -xzf ~/datasets/pick-block.tar.gz -C ~/datasets     # the archive has a top-level pick-block/
 ls ~/datasets/pick-block          # meta/ data/ videos/ (meta/neodroid/ sidecar)
 ```
-
-(The archive's root depends on the service: check the listing. If the
-archive contains a single top-level `pick-block/` directory, the extraction
-path is `~/datasets/`.)
 
 Load it with the pinned openpi environment (openpi 215abfb, lerobot 0cf8648
 = v2.1). This is the "loads and batches" gate — no training:
@@ -231,7 +229,7 @@ warnings, the `artoo` exit code.
 
 | symptom | likely cause | fix |
 |---|---|---|
-| helper: `SpaceMouse not found` / no device | not plugged in, or no HID permission | `lsusb`, `ls -l /dev/hidraw*`; udev rule or `sudo chmod` |
+| helper: `teleop: could not open a SpaceMouse: ...` | not plugged in, or no HID permission | `lsusb`, `ls -l /dev/hidraw*`; the udev rule in `teleop.md` |
 | arm moves the wrong way / not at all | axis sign or deadband | `--invert x,...`, `--deadband` |
 | `ik_failure` warnings while pushing | target at joint limit / singular | ease off; the station holds the last target and keeps the session |
 | `RecordingError: insufficient_space` | free space < `min_free_gb` | free space on `bb8`, or lower `[datasets] min_free_gb` |

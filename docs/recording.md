@@ -95,11 +95,11 @@ camera config (default 1280×720); the policy stream stays 320×180. `[datasets]
 root` holds the dataset directories; `meta/neodroid/` is a sidecar outside the
 LeRobot tables:
 
-- `meta/neodroid/provenance.json` (dataset-level: created_at, formats, fps,
-  record resolution, camera keys/serials, artoo/neuron version, config hash);
-- `meta/neodroid/episode-<index>.json` (per episode: task, success, frames,
-  provenance, and per-frame: tick, `t_capture_ns`, `t_apply_ns`, warnings,
-  incoming `action_mode`, raw action, `joint_target`).
+- `meta/neodroid/provenance.json` (dataset-level: created_at, format, fps,
+  camera keys/shapes, artoo version, config hash);
+- `meta/neodroid/episode_<index:06d>.json` (per episode: task, success, frames,
+  provenance, and per-frame: tick, `t_capture_ns`, `t_apply_ns`, `dt_ns`,
+  warnings, incoming `action_mode`, raw action, `joint_target`).
 
 The sidecar's per-frame `action_mode` + raw action give an intervention mask
 for mixed-mode (e.g. DAgger) episodes.

@@ -188,8 +188,9 @@ Rules:
   the previous observation's `t_capture_ns`.
 - `prev_action` is `null` for a reset observation; for a step it is
   `{"seq": <request seq of that step>, "t_apply_ns": <monotonic apply time>}`.
-- `warnings` is a list of warning codes active for this observation (for
-  example `late_action` or `ik_failure`).
+- `warnings` is a list of warning codes active for this observation: e.g.
+  `late_action`, `ik_failure`, or `recording_aborted` (the episode was
+  finalised with `success=0` mid-step after a write/space failure).
 
 ### `status`
 

@@ -12,6 +12,7 @@ import sys
 import tempfile
 import time
 import unittest
+from dataclasses import dataclass
 from types import SimpleNamespace
 from typing import Any
 from unittest import mock
@@ -213,6 +214,16 @@ class TestCommandLine(unittest.TestCase):
         self.assert_parse_error(["--rate", "0"])
         self.assert_parse_error(["--deadband", "1.0"])
 
+    def test_tuning_and_convention_flags(self) -> None:
+        options = teleop.parse_args(["--axis-convention", "hid_z_up", "--tune-port", "8765", "--tuning", "/tmp/t.json"])
+        self.assertEqual(
+            (options.axis_convention, options.tune_port, options.tuning), ("hid_z_up", 8765, "/tmp/t.json")
+        )
+        defaults = teleop.parse_args([])
+        self.assertEqual((defaults.axis_convention, defaults.tune_port, defaults.tuning), ("ros", 0, None))
+        self.assert_parse_error(["--axis-convention", "nope"])
+        self.assert_parse_error(["--tune-port", "70000"])
+
     def test_banner_names_cadence_and_target(self) -> None:
         recording = teleop.banner(core.Options(dataset="pick-block", task="pick", format="v3.0"), "client")
         self.assertIn("cadence client", recording)
@@ -299,6 +310,43 @@ class TestDeviceOpening(unittest.TestCase):
         ):
             self.assertEqual(teleop.open_device(), "default-device")
         self.assertEqual(calls, [{}])
+
+    def test_universal_receiver_button_map_becomes_the_two_bit_map(self) -> None:
+        @dataclass
+        class Spec:
+            channel: int
+            byte: int
+            bit: int
+
+        @dataclass
+        class Info:
+            name: str
+            button_specs: tuple
+            button_names: tuple
+
+        info = Info("UniversalReceiver", tuple(Spec(3, 1, i % 8) for i in range(15)), ("B",) * 15)
+        device = SimpleNamespace(_info=info)
+        teleop._fix_receiver_buttons(device)
+        specs = [(spec.channel, spec.byte, spec.bit) for spec in device._info.button_specs]
+        self.assertEqual(specs, [(3, 1, 0), (3, 1, 1)])
+        self.assertEqual(device._info.button_names, ("LEFT", "RIGHT"))
+
+    def test_other_devices_keep_their_button_map(self) -> None:
+        info = SimpleNamespace(name="SpaceNavigator", button_specs=(1,), button_names=("B",))
+        device = SimpleNamespace(_info=info)
+        self.assertIs(teleop._fix_receiver_buttons(device)._info, info)
+
+    def test_axis_convention_is_passed_to_open(self) -> None:
+        calls: list[dict[str, Any]] = []
+
+        def fake_open(**kwargs: Any) -> str:
+            calls.append(kwargs)
+            return "the-device"
+
+        fake = SimpleNamespace(open=fake_open, AxisConvention=lambda value: ("axis", value))
+        with mock.patch.dict(sys.modules, {"pyspacemouse": fake}):
+            teleop.open_device("SpaceNavigator", 2, "ros")
+        self.assertEqual(calls, [{"device": "SpaceNavigator", "device_index": 2, "axis_convention": ("axis", "ros")}])
 
     def test_key_reader_requires_a_terminal(self) -> None:
         with tempfile.TemporaryFile() as stream, self.assertRaises(teleop.UsageError):

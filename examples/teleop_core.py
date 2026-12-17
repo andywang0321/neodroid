@@ -32,6 +32,9 @@ class Options:
     deadband: float = 0.05
     invert: frozenset[str] = frozenset()
     gripper_toggle: bool = True
+    axis_convention: str = "ros"
+    tune_port: int = 0
+    tuning: str | None = None
 
 
 @dataclass(frozen=True)
@@ -120,6 +123,7 @@ class Operator:
         options: Options,
         say: Callable[[str], None] = print,
         spec_every_ticks: int = SPEC_CHECK_TICKS,
+        tuning: Callable[[], Any] | None = None,
     ) -> None:
         self.robot = robot
         self.options = options
@@ -130,6 +134,7 @@ class Operator:
         self._spec_every = spec_every_ticks
         self._ticks = 0
         self.started = False
+        self._tuning = tuning
 
     def on_key(self, key: str) -> bool:
         """Apply one key press; return True when the operator asked to quit."""
@@ -150,7 +155,12 @@ class Operator:
         """Build the 7-vector action for one sample: 6 axes then the gripper."""
         if self._gripper.update(state.buttons):
             self._say(f"[gripper] {'closed' if self._gripper.closed else 'open'}")
-        return [*map_axes(state, self.options.deadband, self.options.invert), self._gripper.value()]
+        values = (
+            self._tuning().apply(state)
+            if self._tuning is not None
+            else map_axes(state, self.options.deadband, self.options.invert)
+        )
+        return [*values, self._gripper.value()]
 
     def step_once(self, state: DeviceState) -> None:
         """Send one Cartesian action from the latest sample and report warnings."""

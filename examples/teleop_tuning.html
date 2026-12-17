@@ -1,0 +1,100 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>neodroid teleop tuning</title>
+<style>
+  body { font-family: system-ui, sans-serif; max-width: 640px; margin: 24px auto; padding: 0 16px;
+         background: #141414; color: #eee; }
+  h1 { font-size: 20px; }
+  table { border-collapse: collapse; width: 100%; margin: 12px 0; }
+  td, th { padding: 4px 6px; text-align: left; }
+  select { background: #222; color: #eee; border: 1px solid #555; padding: 3px; }
+  .rawrow { display: grid; grid-template-columns: 42px 1fr 46px; gap: 8px; align-items: center; margin: 2px 0; }
+  .bar { position: relative; height: 12px; background: #333; }
+  .bar i { position: absolute; top: 0; bottom: 0; left: 50%; background: #4caf50; }
+  label { display: block; margin: 8px 0; }
+  input[type=range] { width: 70%; }
+  #status { color: #9cf; }
+</style>
+</head>
+<body>
+<h1>SpaceMouse &rarr; Cartesian action</h1>
+<p>Changes take effect on the next tick. This page only edits the client-side mapping; it never talks to the station.</p>
+<h3>Device axes (live)</h3>
+<div id="raw"></div>
+<h3>Action mapping</h3>
+<table>
+<thead><tr><th>action</th><th>from device axis</th><th>sign</th></tr></thead>
+<tbody id="map"></tbody>
+</table>
+<label>deadband <input id="deadband" type="range" min="0" max="0.5" step="0.01"><output id="deadbandv"></output></label>
+<label>linear gain <input id="linear_gain" type="range" min="0.05" max="1" step="0.05"><output id="lineargv"></output></label>
+<label>angular gain <input id="angular_gain" type="range" min="0.05" max="1" step="0.05"><output id="angularv"></output></label>
+<p id="status"></p>
+<script>
+const ACT = ["x", "y", "z", "rx", "ry", "rz"];
+const DEV = ["x", "y", "z", "roll", "pitch", "yaw"];
+let tuning = null, built = false;
+const $ = (id) => document.getElementById(id);
+function build() {
+  const rows = $("map");
+  rows.innerHTML = "";
+  ACT.forEach((name, i) => {
+    const tr = document.createElement("tr");
+    const td0 = document.createElement("td"); td0.textContent = name; tr.appendChild(td0);
+    const src = document.createElement("select"); src.id = "src" + i;
+    DEV.forEach((dev, j) => { const o = document.createElement("option"); o.value = j; o.textContent = dev; src.appendChild(o); });
+    src.value = String(tuning.sources[i]); src.onchange = push;
+    const td1 = document.createElement("td"); td1.appendChild(src); tr.appendChild(td1);
+    const sgn = document.createElement("select"); sgn.id = "sgn" + i;
+    [["1", "+"], ["-1", "-"]].forEach(([v, t]) => { const o = document.createElement("option"); o.value = v; o.textContent = t; sgn.appendChild(o); });
+    sgn.value = String(tuning.signs[i]); sgn.onchange = push;
+    const td2 = document.createElement("td"); td2.appendChild(sgn); tr.appendChild(td2);
+    rows.appendChild(tr);
+  });
+  ["deadband", "linear_gain", "angular_gain"].forEach((id) => {
+    $(id).value = tuning[id];
+    $(id + "v").textContent = tuning[id];
+    $(id).oninput = () => { $(id + "v").textContent = $(id).value; };
+    $(id).onchange = push;
+  });
+}
+function push() {
+  const t = {sources: [], signs: [], deadband: Number($("deadband").value),
+             linear_gain: Number($("linear_gain").value), angular_gain: Number($("angular_gain").value)};
+  ACT.forEach((_, i) => { t.sources.push(Number($("src" + i).value)); t.signs.push(Number($("sgn" + i).value)); });
+  fetch("/api/tuning", {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(t)})
+    .then((r) => r.json())
+    .then((j) => { if (j.error) { $("status").textContent = "error: " + j.error; }
+                   else { tuning = j.tuning; $("status").textContent = "applied"; } });
+}
+function renderRaw(raw) {
+  $("raw").innerHTML = "";
+  DEV.forEach((name) => {
+    const v = raw[name] || 0;
+    const row = document.createElement("div"); row.className = "rawrow";
+    const n = document.createElement("span"); n.textContent = name;
+    const bar = document.createElement("div"); bar.className = "bar";
+    const fill = document.createElement("i");
+    const w = Math.min(100, Math.abs(v) * 100);
+    fill.style.width = w + "%";
+    if (v < 0) { fill.style.left = (50 - w) + "%"; fill.style.background = "#e57373"; }
+    bar.appendChild(fill);
+    const val = document.createElement("span"); val.textContent = v.toFixed(2);
+    row.appendChild(n); row.appendChild(bar); row.appendChild(val);
+    $("raw").appendChild(row);
+  });
+}
+async function poll() {
+  try {
+    const s = await (await fetch("/api/state")).json();
+    if (!built) { tuning = s.tuning; build(); built = true; }
+    renderRaw(s.raw);
+  } catch (e) {}
+}
+poll();
+setInterval(poll, 200);
+</script>
+</body>
+</html>

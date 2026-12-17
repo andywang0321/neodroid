@@ -17,6 +17,7 @@ def load_teleop() -> Any:
     """Load ``examples/teleop.py`` (and the sibling core it imports) by file path."""
     core = _load_module("teleop_core", EXAMPLES / "teleop_core.py")
     sys.modules["teleop_core"] = core
+    _load_module("teleop_tuning", EXAMPLES / "teleop_tuning.py")
     return _load_module("teleop_helper", EXAMPLES / "teleop.py")
 
 

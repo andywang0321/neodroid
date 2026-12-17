@@ -101,6 +101,9 @@ Teleop only (no dataset; nothing is recorded):
 | `--format` | `v3.0` | dataset format; must be in `manifest.recording.formats` |
 | `--device` | first device | pyspacemouse device name (e.g. `SpaceNavigator`) |
 | `--device-index` | auto | index among identical connected devices; a UniversalReceiver's 6-axis interface is index 4 |
+| `--axis-convention` | `ros` | SpaceMouse axis convention: `ros`, `hid_z_up`, `hid`, `unity`, `legacy` |
+| `--tune-port` | `0` (off) | serve the tuning page on `127.0.0.1:PORT` |
+| `--tuning` | — | tuning profile JSON: loaded at startup, saved on each change |
 | `--deadband` | `0.05` | per-axis deadband: `|value| <= deadband` becomes 0 |
 | `--invert` | — | comma list of axes to flip: `x,y,z,rx,ry,rz` |
 | `--no-gripper-toggle` | off | mouse buttons do not toggle the gripper |
@@ -196,10 +199,16 @@ in `action_mode="cartesian_velocity"` (the last component is the gripper,
 | `pitch` | angular y (`ry`) |
 | `yaw` | angular z (`rz`) |
 
-- The axes are the device's own (`pyspacemouse` 2.x default convention) and
-  each is in `[-1, 1]`. The helper does not guess the orientation of the
+- The helper opens the device with `--axis-convention ros` (ROS REP 103, the
+  same frame as the robot base): X forward (push the cap away), Y left, Z up,
+  roll/pitch/yaw about X/Y/Z (right-handed). `pyspacemouse`'s own default
+  (`legacy`) is *not* consistent — it swaps the `roll`/`pitch` labels and gets
+  the yaw sign wrong — which is why the helper does not use it. The table
+  above names the state fields *after* the convention; `--axis-convention`
+  also accepts `hid_z_up`, `hid`, `unity` and `legacy`.
+- Each axis is in `[-1, 1]`. The helper does not guess the orientation of the
   device relative to the robot base frame: if an axis moves the arm the wrong
-  way, flip it with `--invert`.
+  way, flip it with `--invert`, or use the [live tuning page](#live-tuning-page).
 - `--invert` takes a comma list from `x,y,z,rx,ry,rz`, e.g.
   `--invert x,rz`; only the named axes change sign.
 - Every axis is clamped to `[-1, 1]`. Values with `|value| <= deadband`
@@ -215,6 +224,38 @@ in `action_mode="cartesian_velocity"` (the last component is the gripper,
   going from up to down). A held button does not repeat; pressing both at the
   same moment toggles once; releasing does nothing. The gripper starts open
   (`0.0`). `--no-gripper-toggle` disables the buttons.
+- On a UniversalReceiver the helper uses the receiver's **2-button report map**
+  (bits 0 and 1 of report 3's first byte). `pyspacemouse`'s 15-button
+  UniversalReceiver table indexes bytes the 2-bit report does not have and
+  raised `IndexError` (`SpaceMouse read failed: list index out of range`) on a
+  button press, which ended the session; the helper replaces that map on open.
+
+## Live tuning page
+
+`--tune-port PORT` serves a small, self-contained page on
+`http://127.0.0.1:PORT/` from the helper process (loopback only, no extra
+dependencies, no station commands):
+
+- live device-axis bars — see which axis a physical deflection drives;
+- for each action component (`x, y, z, rx, ry, rz`) pick the source device
+  axis and the sign;
+- deadband, linear gain and angular gain sliders (`0.05..1.0`). Gain scales
+  the command within the station's step: the station clamps a triple's norm
+  at 1, so values below 1 are slower, 1 is the manifest maximum (`0.075 m`
+  linear / `0.15 rad` angular per tick);
+- every change applies on the next tick — no restart, no reset.
+
+Only this client's mapping changes: start/stop/record stay on the keyboard and
+the page never talks to the station. `--tuning PATH` loads a JSON profile at
+startup and saves each change (for example
+`--tune-port 8765 --tuning ~/.config/neodroid/teleop.json`). Without
+`--tuning` the tuning lives for the run only.
+
+```bash
+.venv/bin/python examples/teleop.py --host 10.42.0.1 --port 9090 \
+  --tune-port 8765 --tuning ~/.config/neodroid/teleop.json
+# then open http://127.0.0.1:8765/ in a browser on chopper (or forward the port)
+```
 
 ## Cadence
 
@@ -315,7 +356,8 @@ SpaceMouse read error, `2` a usage or setup problem (bad flags, missing
 | `[warning] recording_aborted` and `recording is no longer active` | station aborted the episode (disk guard, fault) | check the station log and `[datasets]` free space; the episode was not committed; `space` starts a new one |
 | `[error] session failed: ...` then exit 1 | the session ended (disconnect, timeout, protocol, hardware fault) | the helper discarded any in-progress episode and closed; fix the station and restart the helper |
 | keys do nothing, no echo | stdin is not an interactive terminal (redirected, piped, background) | run in a normal terminal window; `Ctrl-C` is caught, `Ctrl-Z` is not — do not suspend the helper mid-session |
-| arm moves the wrong way | axis sign / device orientation | `--invert x` or `--invert x,rz` etc.; verify with small motions first |
+| arm moves the wrong way | axis sign / device orientation | `--invert x` or `--invert x,rz`; or re-map it live on the tuning page (`--tune-port`) |
+| pressing a SpaceMouse button ended the session (`SpaceMouse read failed: list index out of range`) | `pyspacemouse`'s 15-button UniversalReceiver map does not fit the receiver's 2-bit button report | fixed: the helper replaces it with the 2-button map (LEFT/RIGHT) on open — update the client |
 | arm does not move for small deflections | deadband too high | lower `--deadband` (default 0.05) |
 | gripper does not toggle | `--no-gripper-toggle`, or the wrong device | drop the flag; check `--device` / `--device-index`; a held button does not repeat |
 | `teleop: stdin is not a terminal` | stdin is not a TTY | run the helper in an interactive terminal |

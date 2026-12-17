@@ -9,6 +9,7 @@ logic lives in ``teleop_core.py``. Run ``--help``; see ``docs/teleop.md``.
 from __future__ import annotations
 
 import argparse
+import dataclasses
 import math
 import os
 import select
@@ -134,7 +135,27 @@ def pick_device_path(paths: Sequence[str], read_descriptor: Callable[[str], byte
     return None
 
 
-def open_device(name: str | None = None, index: int | None = None) -> Any:
+def _fix_receiver_buttons(device: Any) -> Any:
+    """Use the 2-button report map for a UniversalReceiver instead of its 15-button table.
+
+    pyspacemouse's UniversalReceiver map indexes report 3 up to byte 4, but the
+    receiver's report 3 is 2 data bits plus padding: pressing a button raised
+    IndexError ("list index out of range"), which the helper took as a dead
+    device and exited. The two buttons are bits 0 and 1 of byte 1.
+    """
+    info = getattr(device, "_info", None)
+    if info is None or getattr(info, "name", None) != "UniversalReceiver" or not getattr(info, "button_specs", ()):
+        return device
+    spec = type(info.button_specs[0])
+    device._info = dataclasses.replace(
+        info,
+        button_specs=(spec(channel=3, byte=1, bit=0), spec(channel=3, byte=1, bit=1)),
+        button_names=("LEFT", "RIGHT"),
+    )
+    return device
+
+
+def open_device(name: str | None = None, index: int | None = None, convention: str | None = None) -> Any:
     """Open a SpaceMouse; pyspacemouse is imported here so tests need no device."""
     try:
         import pyspacemouse
@@ -142,6 +163,10 @@ def open_device(name: str | None = None, index: int | None = None) -> Any:
         raise UsageError(
             "pyspacemouse is not installed; run `uv pip install --python .venv/bin/python pyspacemouse`"
         ) from exc
+    try:
+        axis = pyspacemouse.AxisConvention(convention) if convention else None
+    except ValueError as exc:
+        raise UsageError(f"unknown --axis-convention {convention!r}") from exc
     if name is None and index is None:
         try:
             paths = list(pyspacemouse.get_connected_devices_by_path())
@@ -150,7 +175,7 @@ def open_device(name: str | None = None, index: int | None = None) -> Any:
         path = pick_device_path(paths)
         if path is not None:
             try:
-                return pyspacemouse.open_by_path(path)
+                return _fix_receiver_buttons(pyspacemouse.open_by_path(path, axis_convention=axis))
             except (ImportError, OSError, RuntimeError, ValueError) as exc:
                 raise UsageError(f"could not open a SpaceMouse: {exc}") from exc
     kwargs: dict[str, Any] = {}
@@ -158,10 +183,30 @@ def open_device(name: str | None = None, index: int | None = None) -> Any:
         kwargs["device"] = name
     if index is not None:
         kwargs["device_index"] = index
+    if axis is not None:
+        kwargs["axis_convention"] = axis
     try:
-        return pyspacemouse.open(**kwargs)
+        return _fix_receiver_buttons(pyspacemouse.open(**kwargs))
     except (ImportError, OSError, RuntimeError, ValueError) as exc:
         raise UsageError(f"could not open a SpaceMouse: {exc}") from exc
+
+
+def _start_tuning(options: core.Options, reader: SpaceMouseReader) -> tuple[Any, Any]:
+    """The tuning box, plus the loopback page server when --tune-port is set."""
+    import teleop_tuning
+
+    tuning = teleop_tuning.tuning_from_options(options)
+    if options.tuning:
+        loaded = teleop_tuning.load_profile(options.tuning)
+        if loaded is not None:
+            tuning = loaded
+            print(f"[tune] loaded {options.tuning}")
+    box = teleop_tuning.TuneBox(tuning)
+    if not options.tune_port:
+        return box, None
+    server = teleop_tuning.serve(box, options.tune_port, raw=reader.latest, profile=options.tuning)
+    print(f"[tune] http://127.0.0.1:{server.server_address[1]}/  mapping, signs, deadband, gains")
+    return box, server
 
 
 def wait_for_ready(robot: Any, say: Callable[[str], None] = print) -> None:
@@ -221,9 +266,10 @@ def run_loop(
     pacer: core.Pacer,
     max_ticks: int | None = None,
     out: Callable[[str], None] = print,
+    tuning: Callable[[], Any] | None = None,
 ) -> int:
     """Run the operator loop until quit, Ctrl-C or a fatal error; return the exit code."""
-    controller = core.Operator(robot, options, say=out)
+    controller = core.Operator(robot, options, say=out, tuning=tuning)
     ticks = 0
     out("[waiting] press space to reset the arm and start")
     try:
@@ -272,10 +318,15 @@ def main(argv: Sequence[str] | None = None) -> int:
         wait_for_ready(robot)
         cadence = prepare(robot, options)
         print(banner(options, cadence))
-        reader = SpaceMouseReader(open_device(options.device, options.device_index)).start()
-        with KeyReader() as keys:
-            pacer = core.Pacer(options.rate, client_paced=cadence == "client")
-            return run_loop(robot, reader, options, read_keys=keys.read, pacer=pacer)
+        reader = SpaceMouseReader(open_device(options.device, options.device_index, options.axis_convention)).start()
+        box, tune_server = _start_tuning(options, reader)
+        try:
+            with KeyReader() as keys:
+                pacer = core.Pacer(options.rate, client_paced=cadence == "client")
+                return run_loop(robot, reader, options, read_keys=keys.read, pacer=pacer, tuning=box.get)
+        finally:
+            if tune_server is not None:
+                tune_server.shutdown()
     except UsageError as exc:
         print(f"teleop: {exc}", file=sys.stderr)
         return 2
@@ -308,6 +359,14 @@ def _parser() -> argparse.ArgumentParser:
     parser.add_argument("--deadband", type=float, default=0.05, help="per-axis deadband in [0, 1) (default: 0.05)")
     parser.add_argument("--invert", default="", help="comma list of axes to flip: x,y,z,rx,ry,rz")
     parser.add_argument("--no-gripper-toggle", action="store_true", help="mouse buttons do not toggle the gripper")
+    parser.add_argument(
+        "--axis-convention",
+        default="ros",
+        choices=("ros", "hid_z_up", "hid", "unity", "legacy"),
+        help="SpaceMouse axis convention (default: ros = X forward, Y left, Z up)",
+    )
+    parser.add_argument("--tune-port", type=int, default=0, help="serve the tuning page on 127.0.0.1:PORT (0 = off)")
+    parser.add_argument("--tuning", default=None, help="tuning profile JSON: loaded at startup, saved on each change")
     return parser
 
 
@@ -328,6 +387,8 @@ def _validated(parser: argparse.ArgumentParser, args: argparse.Namespace) -> cor
         parser.error("--dataset and --task must be non-empty")
     if args.device_index is not None and args.device_index < 0:
         parser.error("--device-index must be >= 0")
+    if not 0 <= args.tune_port <= 65535:
+        parser.error("--tune-port must be in [0, 65535]")
     try:
         invert = core.parse_invert(args.invert)
     except ValueError as exc:
@@ -344,6 +405,9 @@ def _validated(parser: argparse.ArgumentParser, args: argparse.Namespace) -> cor
         deadband=args.deadband,
         invert=invert,
         gripper_toggle=not args.no_gripper_toggle,
+        axis_convention=args.axis_convention,
+        tune_port=args.tune_port,
+        tuning=args.tuning,
     )
 
 

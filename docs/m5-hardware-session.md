@@ -113,8 +113,16 @@ Expect `ready`, `formats ('v2.1', 'v3.0')`, `port 9091`, both modes, and
 
 ```bash
 cd ~/neodroid
-.venv/bin/python examples/teleop.py --host 10.42.0.1 --port 9090
+.venv/bin/python examples/teleop.py --host 10.42.0.1 --port 9090 \
+  --tune-port 8765 --tuning ~/.config/neodroid/teleop.json
+# then open http://127.0.0.1:8765/ (browser on chopper, or forward the port)
 ```
+
+The tuning page shows the live device axes and lets you re-map each action
+component to a device axis, flip signs, and set deadband and linear/angular
+gains — applied on the next tick, no restart. It only edits the client-side
+mapping (start/stop/record stay on the keyboard). Without `--tune-port` the
+helper is unchanged.
 
 - `space` resets the arm to the reset pose (and, with `--dataset`, starts the
   first episode). Nothing is sent to the station before this first `space`
@@ -122,9 +130,9 @@ cd ~/neodroid
   dataset, format and task; the episode index appears on the started/stopped
   lines.
 - Nudge the SpaceMouse cap: the arm should follow. **Either button** toggles
-  the gripper. Which axis is which depends on how the cap is oriented; if a
-  direction is reversed, add it to `--invert` (e.g. `--invert x,ry`), quit
-  with `q`, and run again.
+  the gripper. The default convention is `ros` (X forward, Y left, Z up,
+  roll/pitch/yaw about X/Y/Z); if a direction is reversed, fix it on the
+  tuning page or with `--invert x,ry` (then quit and run again).
 - `q` quits (a recording in progress is discarded).
 - The arm reaches the table if you push far; there is no deadman or
   workspace box — hands on the cap, e-stop in reach.

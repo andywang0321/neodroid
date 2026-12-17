@@ -26,6 +26,8 @@ from .lifecycle import LifecycleBackend, LifecycleManager, loop_clock, loop_slee
 from .lifecycle_backend import HardwareBackend, StaticBackend
 from .lifecycle_server import LifecycleServer
 from .manifest import station_manifest_dict
+from .recording.service import DatasetService
+from .recording.settings import recorder_factory
 from .session_support import SessionTiming
 from .station import StationSettings
 
@@ -68,11 +70,12 @@ async def serve_lifecycle(
 ) -> int:
     """Listen first, then warm the hardware; serve until ``stop`` or SIGINT/SIGTERM."""
     manager = LifecycleManager(backend, config.lifecycle, loop_clock(), loop_sleep)
-    server = LifecycleServer(manager, manifest, session_timing(config))
-    event = stop if stop is not None else asyncio.Event()
-    if stop is None:
-        install_signal_handlers(asyncio.get_running_loop(), event)
+    server = LifecycleServer(manager, manifest, session_timing(config), recorder_factory(config, manifest))
+    service = _dataset_service(config)
+    event = _stop_event(stop)
     try:
+        if service is not None and not _start_dataset_service(service, config):
+            return EXIT_STARTUP
         async with serve_websocket(
             server.handler,
             config.server.host,
@@ -84,6 +87,8 @@ async def serve_lifecycle(
             await event.wait()
     finally:
         await manager.shutdown()
+        if service is not None:
+            service.stop()
     _log("stopped")
     return 0
 
@@ -158,6 +163,31 @@ def install_signal_handlers(loop: asyncio.AbstractEventLoop, stop: asyncio.Event
     for signum in (signal.SIGINT, signal.SIGTERM):
         with contextlib.suppress(NotImplementedError, RuntimeError):
             loop.add_signal_handler(signum, stop.set)
+
+
+def _stop_event(stop: asyncio.Event | None) -> asyncio.Event:
+    """The caller's stop event, or a fresh one wired to SIGINT/SIGTERM."""
+    event = stop if stop is not None else asyncio.Event()
+    if stop is None:
+        install_signal_handlers(asyncio.get_running_loop(), event)
+    return event
+
+
+def _dataset_service(config: StationConfig) -> DatasetService | None:
+    """The dataset HTTP service when ``datasets.port > 0``; ``0`` disables it."""
+    if config.datasets.port <= 0:
+        return None
+    return DatasetService(config.datasets.root, config.datasets.host, config.datasets.port)
+
+
+def _start_dataset_service(service: DatasetService, config: StationConfig) -> bool:
+    """Start the dataset service; a bind failure is reported and returns False."""
+    try:
+        service.start()
+    except OSError as exc:
+        _report((f"cannot serve datasets on {config.datasets.host}:{config.datasets.port}: {exc}",))
+        return False
+    return True
 
 
 def _report(problems: Sequence[str]) -> None:

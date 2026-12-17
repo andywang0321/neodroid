@@ -44,6 +44,10 @@ backend = "{robot}"
 [cameras]
 "observation/wrist_image_left" = {{ backend = "{camera}", serial = 0, width = 320, height = 180 }}
 "observation/exterior_image_1_left" = {{ backend = "{camera}", serial = 1, width = 320, height = 180 }}
+
+[datasets]
+root = "{datasets_root}"
+port = 0
 """
 
 
@@ -79,7 +83,10 @@ class TempConfigCase(unittest.TestCase):
 
     def config_file(self, port: int = 9090, robot: str = "fake", camera: str = "fake") -> Path:
         path = self.directory / "artoo.toml"
-        path.write_text(CONFIG_TEMPLATE.format(port=port, robot=robot, camera=camera), encoding="utf-8")
+        text = CONFIG_TEMPLATE.format(
+            port=port, robot=robot, camera=camera, datasets_root=str(self.directory / "datasets")
+        )
+        path.write_text(text, encoding="utf-8")
         return path
 
 

@@ -172,6 +172,7 @@ class TestSpecResponse(StationTestCase):
                 "tick_jitter_ms",
                 "cadence",
                 "lifecycle",
+                "recording",
                 "build",
             },
         )
@@ -184,6 +185,7 @@ class TestSpecResponse(StationTestCase):
         self.assertGreaterEqual(data["tick_jitter_ms"], 0.0)
         self.assertGreaterEqual(data["late_actions"], 0)
         self.assertEqual(data["action_normalizations"], 0)
+        self.assertEqual(data["recording"], {"active": False, "dataset": None, "format": None})
         self.assertEqual(data["build"]["protocol"], "2.0")
         self.assertIn("artoo", data["build"])
 

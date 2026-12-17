@@ -12,9 +12,9 @@ Panda station, replacing the deprecated Polymetis controller with `franky`.
 
 The station is real and hardware-validated on `bb8`: DROID's impedance control
 law, the 15 Hz policy loop, and an always-on lifecycle that warms, parks and
-recovers without restarting the process. **Next is M5 — dataset recording and
-SpaceMouse teleoperation**; the design is in progress under
-[`../design/`](../design/).
+recovers without restarting the process. **M5 adds dataset recording and
+SpaceMouse teleoperation** — see [`docs/m5.md`](docs/m5.md) and the
+hardware-session runbook [`docs/m5-hardware-session.md`](docs/m5-hardware-session.md).
 
 ## Install
 
@@ -59,6 +59,8 @@ PY
 | [`docs/hardware-deploy.md`](docs/hardware-deploy.md) | `bb8` installation, preflight, run, troubleshooting |
 | [`docs/recording.md`](docs/recording.md) | datasets: recording API, formats, what is recorded, the dataset service |
 | [`docs/teleop.md`](docs/teleop.md) | the SpaceMouse teleop helper and its keys |
+| [`docs/m5.md`](docs/m5.md) | M5 scope, decisions and acceptance |
+| [`docs/m5-hardware-session.md`](docs/m5-hardware-session.md) | the M5 hardware-session runbook |
 | [`docs/packaging.md`](docs/packaging.md) | distributions, versioning, release checklist |
 | [`../design/`](../design/) | current design notes (M5) |
 
@@ -73,7 +75,8 @@ archive, outside this repository: `../archive/`.
 | `packages/neodroid-artoo` | `artoo`: station, hardware backends, lifecycle server, mock |
 | `packages/neodroid-threepio` | `threepio`: the client |
 | `tests/` | cross-package architecture tests |
-| `scripts/` | `check.sh`, station smoke and hardware checks |
+| `scripts/` | `check.sh`, station smoke and hardware checks, the openpi DROID load check |
+| `examples/` | the SpaceMouse teleop helper (`teleop.py`), fake station config |
 | `docs/` | architecture, contract, operator notes |
 
 ## Conventions

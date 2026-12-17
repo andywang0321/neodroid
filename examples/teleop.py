@@ -20,7 +20,7 @@ from collections.abc import Callable, Sequence
 from typing import Any
 
 import teleop_core as core
-from threepio import Robot, ThreepioError
+from threepio import Robot, StationError, ThreepioError
 
 POLL_INTERVAL_S = 0.005
 
@@ -129,6 +129,22 @@ def open_device(name: str | None = None, index: int | None = None) -> Any:
         raise UsageError(f"could not open a SpaceMouse: {exc}") from exc
 
 
+def wait_for_ready(robot: Any, say: Callable[[str], None] = print) -> None:
+    """Wait for a warm station; from FAULT, retry the warm with a reset.
+
+    ``wait_ready`` raises on a fault state without starting a warm retry; a
+    ``reset`` is what acquires the station from FAULT (see docs/lifecycle.md).
+    """
+    try:
+        robot.wait_ready()
+    except StationError as exc:
+        if exc.code != "hardware_fault":
+            raise
+        say(f"[fault] {exc}")
+        say("[fault] retrying the warm-up via reset ...")
+        robot.reset()
+
+
 def prepare(robot: Any, options: core.Options) -> str:
     """Check the station supports teleop (and recording); return its cadence."""
     modes = robot.manifest.action_modes
@@ -218,7 +234,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     reader: SpaceMouseReader | None = None
     try:
         robot = Robot(host=options.host, port=options.port, rate=options.rate)
-        robot.wait_ready()
+        wait_for_ready(robot)
         cadence = prepare(robot, options)
         print(banner(options, cadence))
         reader = SpaceMouseReader(open_device(options.device, options.device_index)).start()

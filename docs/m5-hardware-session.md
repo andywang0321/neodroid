@@ -250,5 +250,7 @@ warnings, the `artoo` exit code.
 | `RecordingError: format_mismatch` | dataset exists with the other format | use a new dataset name |
 | `recording_aborted` in the helper output | a step failed to write / disk dropped below `abort_free_gb` | check `tail /tmp/artoo-m5.log`, free space; the episode is `success=0` |
 | load fails on `exterior_image_2_left` | openpi config not patched | the `sed` line in §5 |
+| `teleop: hardware_fault: camera ... ZED open failed ...` | station is in `fault`: a camera failed to open during a warm (seen once: the exterior ZED, right after the idle grace closed and re-opened the cameras, `CAMERA MOTION SENSORS NOT DETECTED`) | the helper retries the warm once with a `reset`; if it still fails, check the camera in ZED_Explorer, make sure no other ZED process is running, then run the helper again (or `reset()` from a client). Do not call `wait_ready` first: from `fault` only `reset` triggers the warm. |
+| `teleop: the station did not answer within the socket timeout` at startup | a long ZED open (failed re-open, ~13 s) can stall the station during the warm | let it finish; check the station log (`/tmp/artoo-m5.log`); rerun the helper — it will retry the warm from `fault` |
 | `ConnectionRefused` on :9091 | dataset service disabled (`port = 0`) | check `[datasets]`; default is 9091 |
 | dataset stuck in `curl` list | station died mid-write | check the log; a `.partial` dataset is not listed |

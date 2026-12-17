@@ -16,7 +16,7 @@ from types import SimpleNamespace
 from typing import Any
 from unittest import mock
 
-from threepio import Disconnected
+from threepio import Disconnected, StationError
 
 from tests.teleop_support import (
     FakeClock,
@@ -138,6 +138,28 @@ class TestLoop(unittest.TestCase):
         self.assertTrue(robot.closed)
         self.assertFalse(robot.handles[0].active)
         self.assertTrue(any("session failed" in line for line in lines))
+
+
+class TestFaultRecovery(unittest.TestCase):
+    def test_hardware_fault_retries_the_warm_with_a_reset(self) -> None:
+        robot = mock.Mock()
+        robot.wait_ready.side_effect = StationError("hardware_fault", "camera open failed")
+        lines: list[str] = []
+        teleop.wait_for_ready(robot, say=lines.append)
+        robot.reset.assert_called_once_with()
+        self.assertTrue(any("retrying the warm-up" in line for line in lines))
+
+    def test_other_errors_are_not_retried(self) -> None:
+        robot = mock.Mock()
+        robot.wait_ready.side_effect = StationError("startup_timeout", "slow")
+        with self.assertRaises(StationError):
+            teleop.wait_for_ready(robot, say=lambda _line: None)
+        robot.reset.assert_not_called()
+
+    def test_a_ready_station_is_not_reset(self) -> None:
+        robot = mock.Mock()
+        teleop.wait_for_ready(robot, say=lambda _line: None)
+        robot.reset.assert_not_called()
 
 
 class TestPrepare(unittest.TestCase):

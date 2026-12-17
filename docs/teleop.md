@@ -119,6 +119,15 @@ The helper fails early (exit code 2) with a clear message when the station
 does not advertise `cartesian_velocity`, when `--dataset` is passed to a
 station with no recording capability, or when `--format` is not advertised.
 
+## After a station fault
+
+If the station is in `fault` (for example a camera failed to open during a
+re-warm), the helper prints `[fault] hardware_fault: ...` and retries the
+warm-up with one `reset` — from `fault`, `reset` is what triggers the warm
+(the same rule as `docs/lifecycle.md`). If the retry fails too, the helper
+exits with the fault message: fix the hardware, then run it again; or restart
+`artoo`. `wait_ready()` alone never retries a warm.
+
 ## Keys
 
 | key | action |

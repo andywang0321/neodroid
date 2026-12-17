@@ -54,7 +54,8 @@ class WebSocketTransport:
         try:
             return cast("str | bytes", self._socket.recv())
         except websocket.WebSocketTimeoutException as exc:
-            raise ActionTimeout(f"the station did not answer within {timeout_s} s") from exc
+            within = "the socket timeout" if timeout_s is None else f"{timeout_s:g} s"
+            raise ActionTimeout(f"the station did not answer within {within}") from exc
         except (OSError, websocket.WebSocketException) as exc:
             raise Disconnected(f"receive failed: {exc}") from exc
         finally:

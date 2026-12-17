@@ -179,9 +179,16 @@ class TestHardwareFault(LifecycleServerCase):
         error = await receive_message(websocket)
         self.assertEqual(error["code"], "hardware_fault")
         self.assertTrue(error["recoverable"])
-        self.assertEqual(self.manager.state, LifecycleState.FAULT)
+        await self._await_state(LifecycleState.FAULT)
         self.assertEqual(self.backend.park_count, 0)
         self.assertEqual(self.backend.close_count, 1)
+
+    async def _await_state(self, state: LifecycleState, timeout_s: float = 1.0) -> None:
+        """The session's gate.release() runs after the error is sent; wait for the state."""
+        deadline = asyncio.get_running_loop().time() + timeout_s
+        while self.manager.state is not state and asyncio.get_running_loop().time() < deadline:
+            await asyncio.sleep(0.01)
+        self.assertEqual(self.manager.state, state)
 
 
 class TestClientPacedSession(LifecycleServerCase):

@@ -26,6 +26,7 @@ class TestHandshake(unittest.TestCase):
         self.assertEqual(hello["client"], {"name": "threepio", "version": threepio.__version__})
         self.assertEqual(hello["rate_hz"], 15.0)
         self.assertEqual(hello["config"], {"image_width": 8, "image_height": 6})
+        self.assertNotIn("action_mode", hello)
         robot.close()
 
     def test_default_image_config_is_the_droid_resolution(self) -> None:
@@ -39,6 +40,8 @@ class TestHandshake(unittest.TestCase):
         robot = make_robot(transport)
         self.assertIsInstance(robot.manifest, Manifest)
         self.assertEqual(robot.manifest.station, "mock")
+        self.assertEqual(robot.manifest.action_modes["joint_velocity"].shape, (8,))
+        self.assertEqual(robot.manifest.recording.datasets_port, 9091)
         self.assertEqual(robot.control_rate, 15.0)
         robot.close()
 

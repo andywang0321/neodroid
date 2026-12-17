@@ -5,7 +5,7 @@ from __future__ import annotations
 import unittest
 
 import threepio
-from threepio.exceptions import error_from_message
+from threepio.exceptions import error_from_message, recording_error_from_message
 
 
 class TestHierarchy(unittest.TestCase):
@@ -17,11 +17,33 @@ class TestHierarchy(unittest.TestCase):
             "ProtocolError",
             "ActionTimeout",
             "StationError",
+            "RecordingError",
+            "DatasetError",
         ):
             exception = getattr(threepio, name)
             self.assertTrue(issubclass(exception, Exception), name)
-        for name in ("Disconnected", "SessionBusy", "ProtocolError", "ActionTimeout", "StationError"):
+        for name in (
+            "Disconnected",
+            "SessionBusy",
+            "ProtocolError",
+            "ActionTimeout",
+            "StationError",
+            "RecordingError",
+            "DatasetError",
+        ):
             self.assertTrue(issubclass(getattr(threepio, name), threepio.ThreepioError), name)
+
+    def test_recording_error_carries_code_and_message(self) -> None:
+        error = threepio.RecordingError("insufficient_space", "disk almost full")
+        self.assertEqual(error.code, "insufficient_space")
+        self.assertEqual(error.message, "disk almost full")
+        self.assertTrue(error.recoverable)
+        self.assertIn("insufficient_space", str(error))
+
+    def test_dataset_error_carries_the_http_status(self) -> None:
+        error = threepio.DatasetError("dataset not found", status=404)
+        self.assertEqual(error.message, "dataset not found")
+        self.assertEqual(error.status, 404)
 
     def test_station_error_carries_the_wire_fields(self) -> None:
         error = threepio.StationError("internal", "station bug", False)
@@ -36,7 +58,7 @@ class TestErrorMapping(unittest.TestCase):
         self.assertIsInstance(error_from_message(message), threepio.SessionBusy)
 
     def test_protocol_codes_map_to_protocol_error(self) -> None:
-        for code in ("api_version", "protocol", "invalid_action"):
+        for code in ("api_version", "protocol", "invalid_action", "unsupported_mode"):
             message = {"type": "error", "code": code, "message": "bad", "recoverable": False}
             self.assertIsInstance(error_from_message(message), threepio.ProtocolError, code)
 
@@ -52,6 +74,21 @@ class TestErrorMapping(unittest.TestCase):
             self.assertEqual(error.code, code)
             self.assertEqual(error.message, "fault")
             self.assertFalse(error.recoverable)
+
+    def test_recording_error_message_maps_to_recording_error(self) -> None:
+        message = {"type": "recording_error", "request_seq": 4, "code": "dataset_error", "message": "disk full"}
+        error = recording_error_from_message(message)
+        self.assertIsInstance(error, threepio.RecordingError)
+        self.assertEqual((error.code, error.message), ("dataset_error", "disk full"))
+
+    def test_malformed_recording_error_message_is_a_protocol_error(self) -> None:
+        for message in (
+            {"type": "recording_error", "request_seq": 4, "message": "no code"},
+            {"type": "recording_error", "request_seq": 4, "code": 7, "message": "bad code"},
+            {"type": "recording_error", "code": "dataset_error", "message": "no seq"},
+        ):
+            with self.assertRaises(threepio.ProtocolError):
+                recording_error_from_message(message)
 
     def test_malformed_error_message_is_a_protocol_error(self) -> None:
         with self.assertRaises(threepio.ProtocolError):

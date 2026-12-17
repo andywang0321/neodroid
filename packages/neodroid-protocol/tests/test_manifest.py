@@ -8,9 +8,9 @@ import unittest
 from typing import Any
 
 from neodroid_protocol.manifest import manifest_from_dict, manifest_to_dict, validate_manifest
-from neodroid_protocol.types import CameraSpec, Manifest, ValueSpec
+from neodroid_protocol.types import CameraSpec, RecordingSpec, ValueSpec
 
-from .support import sample_manifest, sample_manifest_dict
+from .support import sample_action_modes, sample_manifest, sample_manifest_dict
 
 
 def _without(data: dict[str, Any], *path: str) -> dict[str, Any]:
@@ -31,8 +31,14 @@ def _with(data: dict[str, Any], path: tuple[str, ...], value: Any) -> dict[str, 
     return clone
 
 
-def _manifest_with(**changes: Any) -> Manifest:
+def _manifest_with(**changes: Any) -> Any:
     return dataclasses.replace(sample_manifest(), **changes)
+
+
+def _modes_with(**changes: Any) -> dict[str, Any]:
+    modes = sample_action_modes()
+    first = dataclasses.replace(modes["joint_velocity"], **changes)
+    return {**modes, "joint_velocity": first}
 
 
 class TestManifestSerialisation(unittest.TestCase):
@@ -65,46 +71,68 @@ class TestManifestFromDictRejectsMalformed(unittest.TestCase):
 
     def test_missing_nested_keys_rejected(self) -> None:
         paths = (
-            ("action", "shape"),
-            ("action", "dtype"),
-            ("action", "names"),
+            ("action_modes", "joint_velocity", "shape"),
+            ("action_modes", "joint_velocity", "dtype"),
+            ("action_modes", "joint_velocity", "names"),
+            ("action_modes", "joint_velocity", "frame"),
+            ("action_modes", "joint_velocity", "normalization"),
+            ("action_modes", "joint_velocity", "scales"),
             ("observations", "observation/joint_position", "shape"),
             ("diagnostics", "neodroid/tick", "dtype"),
             ("cameras", "observation/wrist_image_left", "width"),
             ("cameras", "observation/wrist_image_left", "height"),
             ("cameras", "observation/wrist_image_left", "encoding"),
+            ("recording", "formats"),
+            ("recording", "datasets_port"),
         )
         for path in paths:
             with self.subTest(path=path), self.assertRaises(ValueError):
                 manifest_from_dict(_without(sample_manifest_dict(), *path))
 
-    def test_wrong_json_types_rejected(self) -> None:
-        cases: tuple[tuple[tuple[str, ...], Any], ...] = (
-            (("station",), 5),
-            (("api_version",), None),
-            (("rate_hz",), "15.0"),
-            (("rate_hz",), True),
-            (("capabilities",), "reset"),
-            (("capabilities",), [1]),
-            (("action",), []),
-            (("action", "shape"), "8"),
-            (("action", "shape"), [8.0]),
-            (("action", "shape"), [True]),
-            (("action", "dtype"), 8),
-            (("action", "names"), [1]),
-            (("observations",), []),
-            (("observations", "obs/x"), {"shape": "7", "dtype": "float32"}),
-            (("diagnostics", "neodroid/x", "dtype"), 7),
-            (("cameras",), []),
-            (("cameras", "cam/x", "width"), "320"),
-            (("cameras", "cam/x", "height"), 180.5),
-            (("cameras", "cam/x", "encoding"), 0),
-            (("build",), []),
-            (("build", "artoo"), 5),
-        )
+    def _assert_rejects(self, cases: tuple[tuple[tuple[str, ...], Any], ...]) -> None:
         for path, value in cases:
             with self.subTest(path=path, value=value), self.assertRaises(ValueError):
                 manifest_from_dict(_with(sample_manifest_dict(), path, value))
+
+    def test_wrong_scalar_types_rejected(self) -> None:
+        self._assert_rejects(
+            (
+                (("station",), 5),
+                (("api_version",), None),
+                (("rate_hz",), "15.0"),
+                (("rate_hz",), True),
+                (("capabilities",), "reset"),
+                (("capabilities",), [1]),
+                (("observations",), []),
+                (("diagnostics", "neodroid/x", "dtype"), 7),
+                (("cameras",), []),
+                (("cameras", "cam/x", "width"), "320"),
+                (("cameras", "cam/x", "height"), 180.5),
+                (("cameras", "cam/x", "encoding"), 0),
+                (("recording",), []),
+                (("build",), []),
+                (("build", "artoo"), 5),
+            )
+        )
+
+    def test_wrong_action_mode_types_rejected(self) -> None:
+        self._assert_rejects(
+            (
+                (("action_modes",), []),
+                (("action_modes", "joint_velocity"), []),
+                (("action_modes", "joint_velocity", "shape"), "8"),
+                (("action_modes", "joint_velocity", "shape"), [8.0]),
+                (("action_modes", "joint_velocity", "shape"), [True]),
+                (("action_modes", "joint_velocity", "dtype"), 8),
+                (("action_modes", "joint_velocity", "names"), [1]),
+                (("action_modes", "joint_velocity", "scales"), "0.2"),
+                (("action_modes", "joint_velocity", "scales"), [True]),
+                (("observations", "obs/x"), {"shape": "7", "dtype": "float32"}),
+                (("recording", "formats"), "v2.1"),
+                (("recording", "formats"), [1]),
+                (("recording", "datasets_port"), "9091"),
+            )
+        )
 
 
 class TestValidateManifest(unittest.TestCase):
@@ -113,7 +141,7 @@ class TestValidateManifest(unittest.TestCase):
 
     def test_unknown_dtype_flagged(self) -> None:
         cases = (
-            _manifest_with(action=ValueSpec(shape=(8,), dtype="float16")),
+            _manifest_with(action_modes=_modes_with(dtype="float16")),
             _manifest_with(observations={"obs/x": ValueSpec(shape=(7,), dtype="float16")}),
             _manifest_with(diagnostics={"neodroid/x": ValueSpec(shape=(), dtype="float16")}),
         )
@@ -124,14 +152,13 @@ class TestValidateManifest(unittest.TestCase):
 
     def test_non_positive_shape_flagged(self) -> None:
         cases = (
-            _manifest_with(action=ValueSpec(shape=(-1,), dtype="float32")),
-            _manifest_with(action=ValueSpec(shape=(0,), dtype="float32")),
+            _manifest_with(action_modes=_modes_with(shape=(-1,), names=("a",))),
+            _manifest_with(action_modes=_modes_with(shape=(0,), names=())),
             _manifest_with(observations={"obs/x": ValueSpec(shape=(7, 0), dtype="float32")}),
         )
         for manifest in cases:
             problems = validate_manifest(manifest)
-            self.assertEqual(len(problems), 1)
-            self.assertIn("shape", problems[0])
+            self.assertTrue(any("shape" in problem for problem in problems))
 
     def test_empty_station_flagged(self) -> None:
         problems = validate_manifest(_manifest_with(station=""))
@@ -156,12 +183,34 @@ class TestValidateManifest(unittest.TestCase):
         self.assertEqual(len(problems), 1)
         self.assertIn("gray8", problems[0])
 
-    def test_empty_action_names_flagged(self) -> None:
-        for names in (("joint_velocity_1", ""), (), ("",)):
-            with self.subTest(names=names):
-                problems = validate_manifest(_manifest_with(action_names=names))
+    def test_empty_action_modes_flagged(self) -> None:
+        problems = validate_manifest(_manifest_with(action_modes={}))
+        self.assertEqual(len(problems), 1)
+        self.assertIn("action_modes", problems[0])
+
+    def test_bad_action_mode_fields_flagged(self) -> None:
+        cases = (
+            _modes_with(names=("joint_velocity_1",)),
+            _modes_with(names=("", "b", "c", "d", "e", "f", "g", "h")),
+            _modes_with(names=("a", "a", "c", "d", "e", "f", "g", "h")),
+            _modes_with(frame="world"),
+            _modes_with(normalization="l1"),
+            _modes_with(scales=(0.2,)),
+            _modes_with(scales=(0.2, 0.2, 0.2, 0.2, 0.2, 0.2, -0.2)),
+            _modes_with(shape=(8, 1)),
+        )
+        for modes in cases:
+            with self.subTest(modes=modes):
+                problems = validate_manifest(_manifest_with(action_modes=modes))
+                self.assertTrue(problems)
+                self.assertTrue(all("action_modes" in problem for problem in problems))
+
+    def test_bad_recording_spec_flagged(self) -> None:
+        for recording in (RecordingSpec(formats=("v4.0",)), RecordingSpec(datasets_port=70000)):
+            with self.subTest(recording=recording):
+                problems = validate_manifest(_manifest_with(recording=recording))
                 self.assertEqual(len(problems), 1)
-                self.assertIn("action name", problems[0])
+                self.assertIn("recording", problems[0])
 
     def test_multiple_problems_accumulate(self) -> None:
         manifest = _manifest_with(station="", rate_hz=0.0)

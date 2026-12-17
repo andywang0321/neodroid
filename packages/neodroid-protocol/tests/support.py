@@ -8,20 +8,50 @@ from __future__ import annotations
 
 from typing import Any
 
-from neodroid_protocol.types import CameraSpec, Manifest, ValueSpec
+from neodroid_protocol.types import (
+    ActionModeSpec,
+    CameraSpec,
+    Manifest,
+    RecordingSpec,
+    ValueSpec,
+)
 
 
-def _action_names() -> tuple[str, ...]:
+def joint_names() -> tuple[str, ...]:
+    return tuple(f"joint_velocity_{index}" for index in range(1, 8)) + ("gripper_position",)
+
+
+def cartesian_names() -> tuple[str, ...]:
     return (
-        "joint_velocity_1",
-        "joint_velocity_2",
-        "joint_velocity_3",
-        "joint_velocity_4",
-        "joint_velocity_5",
-        "joint_velocity_6",
-        "joint_velocity_7",
+        "linear_velocity_x",
+        "linear_velocity_y",
+        "linear_velocity_z",
+        "angular_velocity_x",
+        "angular_velocity_y",
+        "angular_velocity_z",
         "gripper_position",
     )
+
+
+def sample_action_modes() -> dict[str, ActionModeSpec]:
+    return {
+        "joint_velocity": ActionModeSpec(
+            shape=(8,),
+            dtype="float32",
+            names=joint_names(),
+            frame="joint",
+            normalization="max_abs",
+            scales=(0.2,) * 7,
+        ),
+        "cartesian_velocity": ActionModeSpec(
+            shape=(7,),
+            dtype="float32",
+            names=cartesian_names(),
+            frame="base",
+            normalization="l2",
+            scales=(0.075, 0.075, 0.075, 0.15, 0.15, 0.15),
+        ),
+    }
 
 
 def _observations() -> dict[str, ValueSpec]:
@@ -51,21 +81,21 @@ def _cameras() -> dict[str, CameraSpec]:
 
 
 def _build() -> dict[str, str]:
-    return {"artoo": "0.1.0", "protocol": "1.0", "station_config": "mock-v0"}
+    return {"artoo": "0.1.0", "protocol": "2.0", "station_config": "mock-v0"}
 
 
 def sample_manifest() -> Manifest:
     """The contract §5 manifest as the frozen dataclasses."""
     return Manifest(
         station="mock",
-        api_version="1.0",
+        api_version="2.0",
         rate_hz=15.0,
-        capabilities=("reset", "step", "spec"),
-        action=ValueSpec(shape=(8,), dtype="float32"),
-        action_names=_action_names(),
+        capabilities=("reset", "step", "spec", "record", "datasets"),
+        action_modes=sample_action_modes(),
         observations=_observations(),
         diagnostics=_diagnostics(),
         cameras=_cameras(),
+        recording=RecordingSpec(formats=("v2.1", "v3.0"), datasets_port=9091),
         build=_build(),
     )
 
@@ -96,20 +126,38 @@ def _camera_dicts() -> dict[str, dict[str, Any]]:
     }
 
 
+def _mode_dicts() -> dict[str, dict[str, Any]]:
+    return {
+        "joint_velocity": {
+            "shape": [8],
+            "dtype": "float32",
+            "names": list(joint_names()),
+            "frame": "joint",
+            "normalization": "max_abs",
+            "scales": [0.2] * 7,
+        },
+        "cartesian_velocity": {
+            "shape": [7],
+            "dtype": "float32",
+            "names": list(cartesian_names()),
+            "frame": "base",
+            "normalization": "l2",
+            "scales": [0.075, 0.075, 0.075, 0.15, 0.15, 0.15],
+        },
+    }
+
+
 def sample_manifest_dict() -> dict[str, Any]:
     """The contract §5 manifest as the JSON object that travels on the wire."""
     return {
         "station": "mock",
-        "api_version": "1.0",
+        "api_version": "2.0",
         "rate_hz": 15.0,
-        "capabilities": ["reset", "step", "spec"],
-        "action": {
-            "shape": [8],
-            "dtype": "float32",
-            "names": list(_action_names()),
-        },
+        "capabilities": ["reset", "step", "spec", "record", "datasets"],
+        "action_modes": _mode_dicts(),
         "observations": _observation_dicts(),
         "diagnostics": _diagnostic_dicts(),
         "cameras": _camera_dicts(),
+        "recording": {"formats": ["v2.1", "v3.0"], "datasets_port": 9091},
         "build": _build(),
     }

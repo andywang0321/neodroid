@@ -110,16 +110,23 @@ class LifecycleServerCase(unittest.IsolatedAsyncioTestCase):
 
 
 class TestCompatibility(LifecycleServerCase):
-    async def test_api_1_0_client_still_runs_and_ignores_lifecycle(self) -> None:
+    async def test_a_current_client_runs(self) -> None:
         websocket = await self.connect()
         welcome = await self.hello(websocket)
-        self.assertEqual(welcome["api_version"], "1.0")
+        self.assertEqual(welcome["api_version"], "2.0")
         await websocket.send(dumps({"type": "reset", "seq": 0}))
         observation = await read_observation(websocket, self.manifest)
         self.assertEqual(observation.data["tick"], 0)
         await websocket.send(dumps({"type": "step", "seq": 1, "action": [0.0] * 8}))
         step = await read_observation(websocket, self.manifest)
         self.assertEqual(step.data["tick"], 1)
+
+    async def test_an_old_api_version_is_rejected(self) -> None:
+        websocket = await self.connect()
+        await websocket.send(dumps(hello_message("1.0")))
+        error = await receive_message(websocket)
+        self.assertEqual(error["type"], "error")
+        self.assertEqual(error["code"], "api_version")
 
 
 class TestColdConnect(LifecycleServerCase):

@@ -46,18 +46,27 @@ class TestBuildManifest(unittest.TestCase):
     def test_station_identity_and_capabilities(self) -> None:
         manifest = build_manifest(MockConfig())
         self.assertEqual(manifest.station, "mock")
-        self.assertEqual(manifest.api_version, "1.0")
+        self.assertEqual(manifest.api_version, "2.0")
         self.assertEqual(manifest.capabilities, ("reset", "step", "spec"))
 
     def test_rate_comes_from_the_config(self) -> None:
         manifest = build_manifest(replace(MockConfig(), rate_hz=30.0))
         self.assertEqual(manifest.rate_hz, 30.0)
 
-    def test_action_spec(self) -> None:
+    def test_action_modes(self) -> None:
         manifest = build_manifest(MockConfig())
-        self.assertEqual(manifest.action.shape, (8,))
-        self.assertEqual(manifest.action.dtype, "float32")
-        self.assertEqual(manifest.action_names, ACTION_NAMES)
+        self.assertEqual(tuple(manifest.action_modes), ("joint_velocity",))
+        mode = manifest.action_modes["joint_velocity"]
+        self.assertEqual(mode.shape, (8,))
+        self.assertEqual(mode.dtype, "float32")
+        self.assertEqual(mode.names, ACTION_NAMES)
+        self.assertEqual((mode.frame, mode.normalization), ("joint", "max_abs"))
+        self.assertEqual(mode.scales, (0.2,) * 7)
+
+    def test_recording_is_off_for_the_mock(self) -> None:
+        manifest = build_manifest(MockConfig())
+        self.assertEqual(manifest.recording.formats, ())
+        self.assertEqual(manifest.recording.datasets_port, 0)
 
     def test_observation_specs(self) -> None:
         manifest = build_manifest(MockConfig())
@@ -84,7 +93,7 @@ class TestBuildManifest(unittest.TestCase):
     def test_build_info(self) -> None:
         build = build_manifest(MockConfig()).build
         self.assertEqual(set(build), {"artoo", "protocol", "station_config"})
-        self.assertEqual(build["protocol"], "1.0")
+        self.assertEqual(build["protocol"], "2.0")
 
 
 class TestManifestDict(unittest.TestCase):

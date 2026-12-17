@@ -38,11 +38,12 @@ from .session_support import (
     SessionStats,
     SessionTiming,
     StationPort,
+    action_mode_from,
+    request_seq_from,
     send_error,
 )
 
 _LATE_ACTION = "late_action"
-_MAX_SEQ = 2**64 - 1  # FrameHeader.obs_seq is u64
 
 
 class Session:
@@ -115,11 +116,11 @@ class Session:
     async def _dispatch(self, websocket: ServerConnection, message: Mapping[str, Any]) -> bool:
         kind = message.get("type")
         if kind == "reset":
-            await self._reset(websocket, _request_seq(message))
+            await self._reset(websocket, request_seq_from(message))
         elif kind == "step":
-            await self._step(websocket, message, _request_seq(message))
+            await self._step(websocket, message, request_seq_from(message))
         elif kind == "spec":
-            await self._spec(websocket, _request_seq(message))
+            await self._spec(websocket, request_seq_from(message))
         elif kind == "close":
             await websocket.send(dumps({"type": "closed"}))
             return False
@@ -141,12 +142,16 @@ class Session:
             raise SessionEnd(ErrorCode.PROTOCOL, "'step' before 'reset'")
         if "action" not in message:
             raise SessionEnd(ErrorCode.PROTOCOL, "'step' is missing 'action'")
+        action = message["action"]
+        mode = action_mode_from(message.get("action_mode"), action is None)
+        if action is not None and mode not in self._manifest["action_modes"]:
+            raise SessionEnd(ErrorCode.UNSUPPORTED_MODE, f"unsupported action mode {mode!r}")
         arrived = time.monotonic()
         apply_ns = time.monotonic_ns()
         station = self._station
         if station is None:
             raise SessionEnd(ErrorCode.PROTOCOL, "'step' before 'reset'")
-        outcome = station.apply(message["action"])
+        outcome = station.apply(action, mode)
         if isinstance(outcome, HardwareFault):
             self._raise_fault(outcome)
         if outcome is not None:
@@ -287,10 +292,3 @@ def __getattr__(name: str) -> Any:
 
         return SingleSessionServer
     raise AttributeError(name)
-
-
-def _request_seq(message: Mapping[str, Any]) -> int:
-    seq = message.get("seq")
-    if isinstance(seq, bool) or not isinstance(seq, int) or not 0 <= seq <= _MAX_SEQ:
-        raise SessionEnd(ErrorCode.PROTOCOL, "request is missing an integer 'seq' in 0..2**64-1")
-    return seq

@@ -23,13 +23,13 @@ class TestValidManifest(unittest.TestCase):
         manifest = parse_manifest(support.manifest_dict())
         self.assertEqual(manifest.station, "mock")
         self.assertEqual(manifest.rate_hz, 15.0)
-        self.assertEqual(manifest.action.shape, (8,))
+        self.assertEqual(manifest.action_modes["joint_velocity"].shape, (8,))
         self.assertEqual(manifest.cameras["observation/wrist_image_left"].width, 4)
 
     def test_parses_the_welcome_envelope(self) -> None:
-        message = {"type": "welcome", "api_version": "1.0", "manifest": support.manifest_dict()}
+        message = {"type": "welcome", "api_version": "2.0", "manifest": support.manifest_dict()}
         manifest = manifest_from_welcome(message)
-        self.assertEqual(manifest.api_version, "1.0")
+        self.assertEqual(manifest.api_version, "2.0")
 
 
 class TestManifestRejection(unittest.TestCase):
@@ -52,9 +52,9 @@ class TestManifestRejection(unittest.TestCase):
         data["cameras"]["observation/wrist_image_left"]["encoding"] = "bgr8"
         self.assert_rejected(data)
 
-    def test_action_is_not_the_canonical_eight_vector(self) -> None:
+    def test_a_mode_with_a_bad_shape_is_rejected(self) -> None:
         data = support.manifest_dict()
-        data["action"]["shape"] = [7]
+        data["action_modes"]["joint_velocity"]["shape"] = [7]
         self.assert_rejected(data)
 
     def test_missing_client_diagnostic(self) -> None:
@@ -80,7 +80,7 @@ class TestManifestRejection(unittest.TestCase):
 
     def test_malformed_manifest_is_wrapped(self) -> None:
         self.assert_rejected({"station": "mock"})
-        self.assert_rejected(broken(action="not an object"))
+        self.assert_rejected(broken(action_modes="not an object"))
 
     def test_non_finite_rate_is_rejected(self) -> None:
         data = support.manifest_dict()
@@ -90,24 +90,24 @@ class TestManifestRejection(unittest.TestCase):
 
 class TestWelcomeRejection(unittest.TestCase):
     def test_incompatible_welcome_version(self) -> None:
-        message = {"type": "welcome", "api_version": "2.0", "manifest": support.manifest_dict()}
+        message = {"type": "welcome", "api_version": "1.0", "manifest": support.manifest_dict()}
         with self.assertRaises(threepio.ProtocolError):
             manifest_from_welcome(message)
 
     def test_incompatible_manifest_version(self) -> None:
         data = support.manifest_dict()
-        data["api_version"] = "2.0"
-        message = {"type": "welcome", "api_version": "1.0", "manifest": data}
+        data["api_version"] = "1.0"
+        message = {"type": "welcome", "api_version": "2.0", "manifest": data}
         with self.assertRaises(threepio.ProtocolError):
             manifest_from_welcome(message)
 
     def test_welcome_must_carry_a_manifest(self) -> None:
         with self.assertRaises(threepio.ProtocolError):
-            manifest_from_welcome({"type": "welcome", "api_version": "1.0"})
+            manifest_from_welcome({"type": "welcome", "api_version": "2.0"})
 
     def test_non_welcome_message_is_rejected(self) -> None:
         with self.assertRaises(threepio.ProtocolError):
-            manifest_from_welcome({"type": "observation", "api_version": "1.0", "manifest": {}})
+            manifest_from_welcome({"type": "observation", "api_version": "2.0", "manifest": {}})
 
 
 if __name__ == "__main__":

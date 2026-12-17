@@ -244,7 +244,7 @@ class TestSpec(StationSessionCase):
         self.assertGreater(data["achieved_rate_hz"], 0.0)
         self.assertGreaterEqual(data["tick_jitter_ms"], 0.0)
         self.assertEqual(data["action_normalizations"], 0)
-        self.assertEqual(data["build"], {"artoo": "0.1.0", "protocol": "1.0"})
+        self.assertEqual(data["build"], {"artoo": "0.1.0", "protocol": "2.0"})
 
     async def test_normalized_actions_are_counted(self) -> None:
         websocket = await self.connect()

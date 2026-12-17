@@ -34,7 +34,7 @@ def fast_config(**overrides: Any) -> MockConfig:
     return replace(MockConfig(), **values)
 
 
-def hello_message(version: str = "1.0") -> dict[str, Any]:
+def hello_message(version: str = "2.0") -> dict[str, Any]:
     return {
         "type": "hello",
         "api_version": version,
@@ -101,7 +101,7 @@ class StationTestCase(unittest.IsolatedAsyncioTestCase):
         self.addAsyncCleanup(websocket.close)
         return websocket
 
-    async def hello(self, websocket: ClientConnection, version: str = "1.0") -> dict[str, Any]:
+    async def hello(self, websocket: ClientConnection, version: str = "2.0") -> dict[str, Any]:
         await websocket.send(dumps(hello_message(version)))
         return await receive_message(websocket)
 

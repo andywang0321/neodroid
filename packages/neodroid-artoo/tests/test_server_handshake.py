@@ -13,7 +13,7 @@ class TestHandshake(StationTestCase):
         websocket = await self.connect()
         welcome = await self.hello(websocket)
         self.assertEqual(welcome["type"], "welcome")
-        self.assertEqual(welcome["api_version"], "1.0")
+        self.assertEqual(welcome["api_version"], "2.0")
         self.assertIsInstance(welcome["session_id"], str)
         self.assertTrue(welcome["session_id"])
         self.assertEqual(welcome["server"]["name"], "artoo")
@@ -23,7 +23,7 @@ class TestHandshake(StationTestCase):
 
     async def test_incompatible_major_version_is_rejected(self) -> None:
         websocket = await self.connect()
-        await websocket.send(dumps(hello_message("2.0")))
+        await websocket.send(dumps(hello_message("3.0")))
         await self.expect_error(websocket, "api_version")
 
     async def test_garbage_version_is_rejected(self) -> None:

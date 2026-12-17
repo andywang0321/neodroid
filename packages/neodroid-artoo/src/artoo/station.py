@@ -148,8 +148,10 @@ class HardwareStation:
         self._q_d = np.asarray(state.q, dtype=np.float64).copy()
         return None
 
-    def apply(self, action: object) -> HardwareFault | str | None:
-        """Map one 8-vector through DROID's action convention and send the target."""
+    def apply(self, action: object, mode: str = "joint_velocity") -> HardwareFault | str | None:
+        """Map one action through the selected action mode and send the target."""
+        if mode != "joint_velocity":
+            return f"unsupported action mode {mode!r}"
         values, problem = droid.parse_action(action)
         if problem is not None:
             return problem

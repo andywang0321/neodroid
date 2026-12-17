@@ -30,22 +30,44 @@ def manifest_dict() -> dict[str, Any]:
     """A manifest that satisfies contract §5 with small cameras for fast tests."""
     return {
         "station": "mock",
-        "api_version": "1.0",
+        "api_version": "2.0",
         "rate_hz": 15.0,
         "capabilities": ["reset", "step", "spec"],
-        "action": _action_spec(),
+        "action_modes": _action_modes(),
         "observations": _observation_specs(),
         "diagnostics": _diagnostic_specs(),
         "cameras": _camera_specs(),
-        "build": {"artoo": "0.1.0", "protocol": "1.0", "station_config": "test"},
+        "recording": {"formats": ["v2.1", "v3.0"], "datasets_port": 9091},
+        "build": {"artoo": "0.1.0", "protocol": "2.0", "station_config": "test"},
     }
 
 
-def _action_spec() -> dict[str, Any]:
+def _action_modes() -> dict[str, Any]:
     return {
-        "shape": [8],
-        "dtype": "float32",
-        "names": [f"joint_velocity_{index}" for index in range(1, 8)] + ["gripper_position"],
+        "joint_velocity": {
+            "shape": [8],
+            "dtype": "float32",
+            "names": [f"joint_velocity_{index}" for index in range(1, 8)] + ["gripper_position"],
+            "frame": "joint",
+            "normalization": "max_abs",
+            "scales": [0.2] * 7,
+        },
+        "cartesian_velocity": {
+            "shape": [7],
+            "dtype": "float32",
+            "names": [
+                "linear_velocity_x",
+                "linear_velocity_y",
+                "linear_velocity_z",
+                "angular_velocity_x",
+                "angular_velocity_y",
+                "angular_velocity_z",
+                "gripper_position",
+            ],
+            "frame": "base",
+            "normalization": "l2",
+            "scales": [0.075, 0.075, 0.075, 0.15, 0.15, 0.15],
+        },
     }
 
 
@@ -77,7 +99,7 @@ def _camera_specs() -> dict[str, Any]:
     }
 
 
-def welcome_message(manifest: dict[str, Any] | None = None, api_version: str = "1.0") -> str:
+def welcome_message(manifest: dict[str, Any] | None = None, api_version: str = "2.0") -> str:
     """One ``welcome`` text message carrying a manifest."""
     body = {
         "type": "welcome",
@@ -186,7 +208,7 @@ def spec_response_message(request_seq: int, **fields: Any) -> str:
         "late_actions": 0,
         "action_normalizations": 0,
         "tick_jitter_ms": 1.4,
-        "build": {"artoo": "0.1.0", "protocol": "1.0"},
+        "build": {"artoo": "0.1.0", "protocol": "2.0"},
     }
     data.update(fields)
     return dumps({"type": "spec_response", "request_seq": request_seq, "data": data})

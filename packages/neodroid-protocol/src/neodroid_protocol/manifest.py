@@ -6,7 +6,29 @@ import math
 from collections.abc import Mapping
 from typing import Any
 
-from .types import CAMERA_ENCODINGS, DTYPES, CameraSpec, Manifest, ValueSpec
+from ._fields import (
+    _build_from_dicts,
+    _cameras_from_dicts,
+    _modes_from_dicts,
+    _recording_from_dict,
+    _require_mapping,
+    _require_number,
+    _require_str,
+    _require_str_tuple,
+    _specs_from_dicts,
+)
+from .types import (
+    ACTION_FRAMES,
+    ACTION_NORMALIZATIONS,
+    CAMERA_ENCODINGS,
+    DTYPES,
+    RECORDING_FORMATS,
+    ActionModeSpec,
+    CameraSpec,
+    Manifest,
+    RecordingSpec,
+    ValueSpec,
+)
 
 
 def manifest_to_dict(manifest: Manifest) -> dict[str, Any]:
@@ -16,14 +38,11 @@ def manifest_to_dict(manifest: Manifest) -> dict[str, Any]:
         "api_version": manifest.api_version,
         "rate_hz": manifest.rate_hz,
         "capabilities": list(manifest.capabilities),
-        "action": {
-            "shape": list(manifest.action.shape),
-            "dtype": manifest.action.dtype,
-            "names": list(manifest.action_names),
-        },
+        "action_modes": {name: _mode_to_dict(mode) for name, mode in manifest.action_modes.items()},
         "observations": _specs_to_dicts(manifest.observations),
         "diagnostics": _specs_to_dicts(manifest.diagnostics),
         "cameras": _cameras_to_dicts(manifest.cameras),
+        "recording": _recording_to_dict(manifest.recording),
         "build": dict(manifest.build),
     }
 
@@ -32,17 +51,16 @@ def manifest_from_dict(data: Mapping[str, Any]) -> Manifest:
     """Parse the JSON object shape of contract §5; raise ``ValueError`` when malformed."""
     if not isinstance(data, Mapping):
         raise ValueError("manifest must be a JSON object")
-    action = _require_mapping(data, "action")
     return Manifest(
         station=_require_str(data, "station"),
         api_version=_require_str(data, "api_version"),
         rate_hz=_require_number(data, "rate_hz"),
         capabilities=_require_str_tuple(data, "capabilities"),
-        action=_require_value_spec(action, "action"),
-        action_names=_require_str_tuple(action, "names", "action.names"),
+        action_modes=_modes_from_dicts(_require_mapping(data, "action_modes"), "action_modes"),
         observations=_specs_from_dicts(_require_mapping(data, "observations"), "observations"),
         diagnostics=_specs_from_dicts(_require_mapping(data, "diagnostics"), "diagnostics"),
         cameras=_cameras_from_dicts(_require_mapping(data, "cameras"), "cameras"),
+        recording=_recording_from_dict(_require_mapping(data, "recording")),
         build=_build_from_dicts(_require_mapping(data, "build"), "build"),
     )
 
@@ -50,11 +68,11 @@ def manifest_from_dict(data: Mapping[str, Any]) -> Manifest:
 def validate_manifest(manifest: Manifest) -> list[str]:
     """Return human-readable problems with ``manifest``; an empty list means valid."""
     problems = _identity_problems(manifest)
-    problems += _value_spec_problems(manifest.action, "action")
+    problems += _modes_problems(manifest.action_modes)
     problems += _named_spec_problems(manifest.observations, "observations")
     problems += _named_spec_problems(manifest.diagnostics, "diagnostics")
     problems += _camera_problems(manifest.cameras)
-    problems += _action_name_problems(manifest.action_names)
+    problems += _recording_problems(manifest.recording)
     return problems
 
 
@@ -69,7 +87,7 @@ def _identity_problems(manifest: Manifest) -> list[str]:
     return problems
 
 
-def _value_spec_problems(spec: ValueSpec, label: str) -> list[str]:
+def _value_spec_problems(spec: ValueSpec | ActionModeSpec, label: str) -> list[str]:
     problems: list[str] = []
     if spec.dtype not in DTYPES:
         problems.append(f"unknown dtype {spec.dtype!r} for {label}")
@@ -86,6 +104,54 @@ def _named_spec_problems(specs: Mapping[str, ValueSpec], group: str) -> list[str
     return problems
 
 
+def _mode_problems(mode: ActionModeSpec, label: str) -> list[str]:
+    problems = _value_spec_problems(mode, label)
+    if len(mode.shape) != 1:
+        problems.append(f"{label}.shape must be a one-dimensional size")
+    if not mode.names:
+        problems.append(f"{label}.names must be non-empty")
+    if len(mode.shape) == 1 and len(mode.names) != mode.shape[0]:
+        problems.append(f"{label}.names must have one name per component, got {len(mode.names)}")
+    if any(not name for name in mode.names):
+        problems.append(f"{label}.names must not contain empty names")
+    if len(set(mode.names)) != len(mode.names):
+        problems.append(f"{label}.names must be unique")
+    if mode.frame not in ACTION_FRAMES:
+        problems.append(f"{label}.frame must be one of {list(ACTION_FRAMES)}, got {mode.frame!r}")
+    if mode.normalization not in ACTION_NORMALIZATIONS:
+        problems.append(f"{label}.normalization must be one of {list(ACTION_NORMALIZATIONS)}")
+    if len(mode.scales) != max(len(mode.names) - 1, 0):
+        problems.append(f"{label}.scales must have one value per non-gripper component")
+    for index, scale in enumerate(mode.scales):
+        if isinstance(scale, bool) or not isinstance(scale, (int, float)) or not math.isfinite(scale) or scale <= 0:
+            problems.append(f"{label}.scales[{index}] must be finite and positive")
+    return problems
+
+
+def _modes_problems(modes: Mapping[str, ActionModeSpec]) -> list[str]:
+    if not modes:
+        return ["action_modes must declare at least one action mode"]
+    problems: list[str] = []
+    for name, mode in modes.items():
+        if not isinstance(name, str) or not name:
+            problems.append(f"action mode names must be non-empty strings, got {name!r}")
+            continue
+        problems += _mode_problems(mode, f"action_modes.{name}")
+    return problems
+
+
+def _recording_problems(recording: RecordingSpec) -> list[str]:
+    problems: list[str] = []
+    for fmt in recording.formats:
+        if fmt not in RECORDING_FORMATS:
+            problems.append(f"unknown recording format {fmt!r}")
+    if isinstance(recording.datasets_port, bool) or not isinstance(recording.datasets_port, int):
+        problems.append("recording.datasets_port must be an integer")
+    elif not 0 <= recording.datasets_port <= 65535:
+        problems.append("recording.datasets_port must be in 0..65535")
+    return problems
+
+
 def _camera_problems(cameras: Mapping[str, CameraSpec]) -> list[str]:
     problems: list[str] = []
     for key, camera in cameras.items():
@@ -94,116 +160,23 @@ def _camera_problems(cameras: Mapping[str, CameraSpec]) -> list[str]:
     return problems
 
 
-def _action_name_problems(names: tuple[str, ...]) -> list[str]:
-    if not names:
-        return ["action names must be non-empty"]
-    return [f"action name at index {index} must be non-empty" for index, name in enumerate(names) if not name]
-
-
-def _get(data: Mapping[str, Any], key: str, label: str) -> Any:
-    if key not in data:
-        raise ValueError(f"manifest is missing field {label!r}")
-    return data[key]
-
-
-def _require_mapping(data: Mapping[str, Any], key: str, label: str = "") -> Mapping[str, Any]:
-    field = label or key
-    value = _get(data, key, field)
-    if not isinstance(value, Mapping):
-        raise ValueError(f"manifest field {field!r} must be a JSON object")
-    return value
-
-
-def _require_str(data: Mapping[str, Any], key: str, label: str = "") -> str:
-    field = label or key
-    value = _get(data, key, field)
-    if not isinstance(value, str):
-        raise ValueError(f"manifest field {field!r} must be a JSON string")
-    return value
-
-
-def _require_number(data: Mapping[str, Any], key: str, label: str = "") -> float:
-    field = label or key
-    value = _get(data, key, field)
-    if isinstance(value, bool) or not isinstance(value, (int, float)):
-        raise ValueError(f"manifest field {field!r} must be a JSON number")
-    return float(value)
-
-
-def _require_int(data: Mapping[str, Any], key: str, label: str = "") -> int:
-    field = label or key
-    value = _get(data, key, field)
-    if isinstance(value, bool) or not isinstance(value, int):
-        raise ValueError(f"manifest field {field!r} must be a JSON integer")
-    return value
-
-
-def _require_str_tuple(data: Mapping[str, Any], key: str, label: str = "") -> tuple[str, ...]:
-    field = label or key
-    value = _get(data, key, field)
-    if not isinstance(value, (list, tuple)) or not all(isinstance(item, str) for item in value):
-        raise ValueError(f"manifest field {field!r} must be a JSON array of strings")
-    return tuple(value)
-
-
-def _require_shape(data: Mapping[str, Any], key: str, label: str = "") -> tuple[int, ...]:
-    field = label or key
-    value = _get(data, key, field)
-    if not isinstance(value, (list, tuple)):
-        raise ValueError(f"manifest field {field!r} must be a JSON array of integers")
-    if not all(isinstance(item, int) and not isinstance(item, bool) for item in value):
-        raise ValueError(f"manifest field {field!r} must be a JSON array of integers")
-    return tuple(value)
-
-
-def _require_value_spec(raw: Any, label: str) -> ValueSpec:
-    if not isinstance(raw, Mapping):
-        raise ValueError(f"manifest field {label!r} must be a JSON object")
-    return ValueSpec(
-        shape=_require_shape(raw, "shape", f"{label}.shape"),
-        dtype=_require_str(raw, "dtype", f"{label}.dtype"),
-    )
-
-
-def _require_camera(raw: Any, label: str) -> CameraSpec:
-    if not isinstance(raw, Mapping):
-        raise ValueError(f"manifest field {label!r} must be a JSON object")
-    return CameraSpec(
-        width=_require_int(raw, "width", f"{label}.width"),
-        height=_require_int(raw, "height", f"{label}.height"),
-        encoding=_require_str(raw, "encoding", f"{label}.encoding"),
-    )
-
-
-def _specs_from_dicts(raw: Mapping[str, Any], label: str) -> dict[str, ValueSpec]:
-    specs: dict[str, ValueSpec] = {}
-    for key, item in raw.items():
-        if not isinstance(key, str):
-            raise ValueError(f"manifest field {label!r} has a non-string key")
-        specs[key] = _require_value_spec(item, f"{label}.{key}")
-    return specs
-
-
-def _cameras_from_dicts(raw: Mapping[str, Any], label: str) -> dict[str, CameraSpec]:
-    cameras: dict[str, CameraSpec] = {}
-    for key, item in raw.items():
-        if not isinstance(key, str):
-            raise ValueError(f"manifest field {label!r} has a non-string key")
-        cameras[key] = _require_camera(item, f"{label}.{key}")
-    return cameras
-
-
-def _build_from_dicts(raw: Mapping[str, Any], label: str) -> dict[str, str]:
-    build: dict[str, str] = {}
-    for key, item in raw.items():
-        if not isinstance(key, str) or not isinstance(item, str):
-            raise ValueError(f"manifest field {label!r} must be a JSON object of strings")
-        build[key] = item
-    return build
-
-
 def _specs_to_dicts(specs: Mapping[str, ValueSpec]) -> dict[str, Any]:
     return {key: {"shape": list(spec.shape), "dtype": spec.dtype} for key, spec in specs.items()}
+
+
+def _mode_to_dict(mode: ActionModeSpec) -> dict[str, Any]:
+    return {
+        "shape": list(mode.shape),
+        "dtype": mode.dtype,
+        "names": list(mode.names),
+        "frame": mode.frame,
+        "normalization": mode.normalization,
+        "scales": list(mode.scales),
+    }
+
+
+def _recording_to_dict(recording: RecordingSpec) -> dict[str, Any]:
+    return {"formats": list(recording.formats), "datasets_port": recording.datasets_port}
 
 
 def _cameras_to_dicts(cameras: Mapping[str, CameraSpec]) -> dict[str, Any]:

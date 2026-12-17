@@ -43,7 +43,7 @@ class StationPort(Protocol):
 
     def reset(self) -> HardwareFault | None: ...
 
-    def apply(self, action: object) -> HardwareFault | str | None: ...
+    def apply(self, action: object, mode: str = "joint_velocity") -> HardwareFault | str | None: ...
 
     def observe(self) -> Mapping[str, Sequence[float]] | HardwareFault: ...
 
@@ -84,3 +84,22 @@ async def send_error(
         await websocket.send(dumps(body))
     except ConnectionClosed:
         return
+
+
+def action_mode_from(raw: object, is_hold: bool) -> str:
+    """Read a per-step action mode; ``joint_velocity`` is the default."""
+    if raw is None:
+        return "joint_velocity"
+    if not isinstance(raw, str) or not raw:
+        if is_hold:
+            return "joint_velocity"
+        raise SessionEnd(ErrorCode.PROTOCOL, "action_mode must be a non-empty string")
+    return raw
+
+
+def request_seq_from(message: Mapping[str, Any]) -> int:
+    """Read the request sequence number; ``0`` is allowed."""
+    seq = message.get("seq")
+    if isinstance(seq, bool) or not isinstance(seq, int) or not 0 <= seq <= 2**64 - 1:
+        raise SessionEnd(ErrorCode.PROTOCOL, "request is missing an integer 'seq' in 0..2**64-1")
+    return seq

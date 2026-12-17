@@ -22,7 +22,7 @@ class TestHandshake(unittest.TestCase):
         robot = make_robot(transport, image_size=(8, 6))
         hello = transport.sent_messages[0]
         self.assertEqual(hello["type"], "hello")
-        self.assertEqual(hello["api_version"], "1.0")
+        self.assertEqual(hello["api_version"], "2.0")
         self.assertEqual(hello["client"], {"name": "threepio", "version": threepio.__version__})
         self.assertEqual(hello["rate_hz"], 15.0)
         self.assertEqual(hello["config"], {"image_width": 8, "image_height": 6})

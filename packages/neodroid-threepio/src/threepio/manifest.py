@@ -10,7 +10,6 @@ from neodroid_protocol.types import Manifest, is_compatible_version
 
 from .exceptions import ProtocolError
 
-ACTION_SIZE = 8
 CLIENT_DIAGNOSTICS = (
     "neodroid/tick",
     "neodroid/t_capture_ns",
@@ -51,8 +50,6 @@ def manifest_from_welcome(message: Mapping[str, Any]) -> Manifest:
 
 def _client_problems(manifest: Manifest) -> list[str]:
     problems: list[str] = []
-    if manifest.action.shape != (ACTION_SIZE,):
-        problems.append(f"action shape must be ({ACTION_SIZE},), got {manifest.action.shape}")
     problems += _diagnostic_problems(manifest)
     problems += _camera_problems(manifest)
     return problems

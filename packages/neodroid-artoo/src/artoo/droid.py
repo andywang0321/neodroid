@@ -26,6 +26,15 @@ CONTROL_PERIOD_S = 1.0 / CONTROL_HZ
 #: DROID scales a normalized velocity by this to get a per-tick joint delta (rad).
 ACTION_SCALE = 0.2
 
+#: DROID's teleop Cartesian scale: a unit-normalized 6-vector becomes this
+#: per-tick end-effector delta (linear in m, angular in rad).
+MAX_LIN_DELTA = 0.075
+MAX_ROT_DELTA = 0.15
+#: DROID's teleop nullspace / regularization / joint-limit margin constants.
+NULLSPACE_GAIN = 0.025
+REGULARIZATION_WEIGHT = 1e-2
+JOINT_LIMIT_MARGIN_RAD = 0.3
+
 KQ = np.array([40.0, 30.0, 50.0, 25.0, 35.0, 25.0, 10.0])
 KQD = np.array([4.0, 6.0, 5.0, 5.0, 3.0, 2.0, 1.0])
 KX = np.diag([400.0, 400.0, 400.0, 15.0, 15.0, 15.0])

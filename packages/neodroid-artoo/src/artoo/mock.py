@@ -50,8 +50,10 @@ class MockStationPort:
         self._arm.reset()
         self._tick = 0
 
-    def apply(self, action: object) -> str | None:
-        """Apply one step action; a problem string means ``invalid_action``."""
+    def apply(self, action: object, mode: str = "joint_velocity") -> str | None:
+        """Apply one joint action; a problem string means ``invalid_action``."""
+        if mode != "joint_velocity":
+            return f"unsupported action mode {mode!r}"
         parsed, problem = parse_action(action)
         if problem is not None:
             return problem

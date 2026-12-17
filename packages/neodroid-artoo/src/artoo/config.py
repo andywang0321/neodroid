@@ -24,6 +24,7 @@ from neodroid_protocol.types import (
 from . import droid
 from .cadence import CADENCE_CLOCK, CADENCES
 from .config_toml import is_finite_number, is_int, is_positive_finite, read_section
+from .datasets_config import DEFAULT_RECORD_HEIGHT, DEFAULT_RECORD_WIDTH, DatasetsConfig, datasets_problems
 from .lifecycle_config import LifecycleConfig, lifecycle_problems, parse_lifecycle
 
 MIN_PORT = 1
@@ -111,6 +112,8 @@ class CameraConfig:
     serial: int = 0
     width: int = DEFAULT_IMAGE_WIDTH
     height: int = DEFAULT_IMAGE_HEIGHT
+    record_width: int = DEFAULT_RECORD_WIDTH
+    record_height: int = DEFAULT_RECORD_HEIGHT
 
 
 def default_cameras() -> dict[str, CameraConfig]:
@@ -138,6 +141,7 @@ class StationConfig:
     lifecycle: LifecycleConfig = field(default_factory=LifecycleConfig)
     cameras: Mapping[str, CameraConfig] = field(default_factory=default_cameras)
     gripper: GripperConfig = field(default_factory=GripperConfig)
+    datasets: DatasetsConfig = field(default_factory=DatasetsConfig)
 
 
 @dataclass(frozen=True)
@@ -170,9 +174,12 @@ def parse_station_config(raw: Mapping[str, Any]) -> tuple[StationConfig, list[st
     lifecycle = parse_lifecycle(raw.get("lifecycle"), problems)
     cameras = _parse_cameras(raw.get("cameras"), problems)
     gripper = read_section(GripperConfig, raw.get("gripper"), "gripper", problems)
-    known = {"server", "robot", "lifecycle", "cameras", "gripper"}
+    datasets = read_section(DatasetsConfig, raw.get("datasets"), "datasets", problems)
+    known = {"server", "robot", "lifecycle", "cameras", "gripper", "datasets"}
     problems += [f"unknown top-level key {key!r}" for key in sorted(set(raw) - known)]
-    config = StationConfig(server=server, robot=robot, lifecycle=lifecycle, cameras=cameras, gripper=gripper)
+    config = StationConfig(
+        server=server, robot=robot, lifecycle=lifecycle, cameras=cameras, gripper=gripper, datasets=datasets
+    )
     problems += station_config_problems(config)
     return config, problems
 
@@ -187,6 +194,7 @@ def station_config_problems(config: StationConfig) -> list[str]:
         + lifecycle_problems(config.lifecycle)
         + _camera_problems(config.cameras)
         + _gripper_problems(config.gripper)
+        + datasets_problems(config.datasets)
     )
 
 
@@ -244,7 +252,7 @@ def _camera_problems(cameras: object) -> list[str]:
             problems.append(f"cameras.{key}.backend must be one of {list(CAMERA_BACKENDS)}, got {camera.backend!r}")
         if not is_int(camera.serial) or camera.serial < 0:
             problems.append(f"cameras.{key}.serial must be a non-negative integer, got {camera.serial!r}")
-        for name in ("width", "height"):
+        for name in ("width", "height", "record_width", "record_height"):
             value = getattr(camera, name)
             if not is_int(value) or value <= 0:
                 problems.append(f"cameras.{key}.{name} must be a positive integer, got {value!r}")

@@ -12,15 +12,19 @@ from .support import sample_manifest_dict
 CLIENT_MESSAGES: list[dict[str, object]] = [
     {
         "type": "hello",
-        "api_version": "1.0",
+        "api_version": "2.0",
         "client": {"name": "threepio", "version": "0.1.0"},
         "rate_hz": 15.0,
         "config": {"image_width": 320, "image_height": 180},
     },
     {"type": "reset", "seq": 0},
-    {"type": "step", "seq": 1, "action": [0.1, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]},
+    {"type": "step", "seq": 1, "action_mode": "joint_velocity", "action": [0.1, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]},
+    {"type": "step", "seq": 1, "action_mode": "cartesian_velocity", "action": [0.1, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]},
     {"type": "step", "seq": 1, "action": None},
     {"type": "spec", "seq": 2},
+    {"type": "record_start", "seq": 3, "dataset": "pick-block", "task": "pick up the block", "format": "v3.0"},
+    {"type": "record_stop", "seq": 4, "outcome": "success"},
+    {"type": "record_discard", "seq": 5},
     {"type": "close"},
 ]
 
@@ -29,7 +33,7 @@ def _server_messages() -> list[dict[str, object]]:
     return [
         {
             "type": "welcome",
-            "api_version": "1.0",
+            "api_version": "2.0",
             "session_id": "3f2c9a",
             "server": {"name": "artoo", "version": "0.1.0"},
             "manifest": sample_manifest_dict(),
@@ -67,10 +71,33 @@ def _server_messages() -> list[dict[str, object]]:
                 "late_actions": 1,
                 "action_normalizations": 0,
                 "tick_jitter_ms": 1.4,
-                "build": {"artoo": "0.1.0", "protocol": "1.0"},
+                "build": {"artoo": "0.1.0", "protocol": "2.0"},
             },
         },
         {"type": "error", "code": "session_busy", "message": "...", "recoverable": False},
+        {
+            "type": "record_started",
+            "request_seq": 3,
+            "data": {"dataset": "pick-block", "format": "v3.0", "task": "pick up the block", "episode_index": 0},
+        },
+        {
+            "type": "record_stopped",
+            "request_seq": 4,
+            "data": {
+                "dataset": "pick-block",
+                "format": "v3.0",
+                "episode_index": 0,
+                "outcome": "success",
+                "success": 1.0,
+                "frames": 120,
+            },
+        },
+        {
+            "type": "record_discarded",
+            "request_seq": 5,
+            "data": {"dataset": "pick-block", "format": "v3.0", "episode_index": 1},
+        },
+        {"type": "recording_error", "request_seq": 6, "code": "not_recording", "message": "no recording is active"},
         {"type": "closed"},
     ]
 

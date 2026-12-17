@@ -56,7 +56,10 @@ def main(argv: list[str] | None = None) -> int:
 
     loader = torch.utils.data.DataLoader(dataset, batch_size=args.batch_size, num_workers=0, shuffle=False)
     batch = next(iter(loader))
-    print("batch:", {key: tuple(value.shape) for key, value in batch.items()})
+    shapes = {
+        key: tuple(value.shape) if hasattr(value, "shape") else type(value).__name__ for key, value in batch.items()
+    }
+    print("batch:", shapes)
 
     task_transform = openpi_transforms.PromptFromLeRobotTask(meta.tasks)
     repack = openpi_transforms.RepackTransform(

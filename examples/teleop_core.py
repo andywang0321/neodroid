@@ -1,8 +1,4 @@
-"""Pure operator logic for ``examples/teleop.py``.
-
-The SpaceMouse -> action mapping, the gripper press-edge latch, the keyboard
-episode state machine and the client-side pacer. No device or station I/O.
-"""
+"""Pure operator logic for ``examples/teleop.py``: mapping, gripper latch, keys, pacer."""
 
 from __future__ import annotations
 
@@ -133,6 +129,7 @@ class Operator:
         self._warned: set[str] = set()
         self._spec_every = spec_every_ticks
         self._ticks = 0
+        self.started = False
 
     def on_key(self, key: str) -> bool:
         """Apply one key press; return True when the operator asked to quit."""
@@ -157,6 +154,8 @@ class Operator:
 
     def step_once(self, state: DeviceState) -> None:
         """Send one Cartesian action from the latest sample and report warnings."""
+        if not self.started:
+            return  # the station rejects a step before its first reset
         self.robot.step(self.action_for(state), action_mode=ACTION_MODE)
         self._ticks += 1
         self.report_warnings()
@@ -173,6 +172,7 @@ class Operator:
         except ThreepioError as exc:
             self._say(f"[error] reset failed: {exc}")
             return
+        self.started = True
         dataset, task = self.options.dataset, self.options.task
         if dataset is None:
             self._say("[teleop] reset; no dataset given, nothing is recorded")

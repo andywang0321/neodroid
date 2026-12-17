@@ -174,6 +174,7 @@ def run_loop(
     """Run the operator loop until quit, Ctrl-C or a fatal error; return the exit code."""
     controller = core.Operator(robot, options, say=out)
     ticks = 0
+    out("[waiting] press space to reset the arm and start")
     try:
         while max_ticks is None or ticks < max_ticks:
             stop, code = _one_tick(controller, device, read_keys, out)

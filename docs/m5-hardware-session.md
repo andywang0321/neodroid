@@ -117,8 +117,10 @@ cd ~/neodroid
 ```
 
 - `space` resets the arm to the reset pose (and, with `--dataset`, starts the
-  first episode). The banner shows the connection, cadence, dataset, format
-  and task; the episode index appears on the started/stopped lines.
+  first episode). Nothing is sent to the station before this first `space`
+  (no `step` before the reset); the banner shows the connection, cadence,
+  dataset, format and task; the episode index appears on the started/stopped
+  lines.
 - Nudge the SpaceMouse cap: the arm should follow. **Either button** toggles
   the gripper. Which axis is which depends on how the cap is oriented; if a
   direction is reversed, add it to `--invert` (e.g. `--invert x,ry`), quit

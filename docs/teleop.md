@@ -130,6 +130,10 @@ station with no recording capability, or when `--format` is not advertised.
 | `q` | quit: discard any in-progress episode, close the session, exit 0 |
 | `Ctrl-C` | same as `q`: discard any in-progress episode, close, exit 0 |
 
+- **Nothing is sent to the station until the first `space`.** The helper only
+  reads the SpaceMouse and the keyboard before that; it prints
+  `[waiting] press space to reset the arm and start`. The station rejects a
+  `step` before its first `reset`.
 - The reset motion is not part of an episode; recording starts after the reset.
 - `space` while an episode is in progress is ignored with a note — press `s`,
   `f` or `r` first.
@@ -232,8 +236,8 @@ Teleop relies on the station and the arm, not on the helper:
   with zero twist, so the arm holds position rather than stopping. To stop the
   arm, press the e-stop, or `q`/`Ctrl-C` (the station parks when the session
   ends).
-- Verify axis directions and speeds with small deflections before you press
-  `space` to start an episode; use `--invert` to fix a reversed axis.
+- After pressing `space`, verify axis directions and speeds with small
+  deflections; use `--invert` to fix a reversed axis.
 - The gripper button toggles; it is not hold-to-close. Watch the fingers before
   toggling.
 - Only one client session at a time: no other teleop helper, policy runner or

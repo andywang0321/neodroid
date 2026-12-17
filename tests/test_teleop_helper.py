@@ -90,6 +90,13 @@ class TestKeyboardStateMachine(unittest.TestCase):
         self.assertEqual(self.operator.handle.episode_index, 0)
         self.assertIn("[episode 0] started (dataset pick-block, v3.0)", self.lines)
 
+    def test_no_step_is_sent_before_the_first_reset(self) -> None:
+        self.operator.step_once(core.DeviceState(x=0.5))
+        self.assertEqual(self.robot.steps, [])
+        self.operator.on_key(" ")
+        self.operator.step_once(core.DeviceState(x=0.5))
+        self.assertEqual(len(self.robot.steps), 1)
+
     def test_s_commits_success_and_f_commits_failure(self) -> None:
         self.operator.on_key(" ")
         first = self.operator.handle

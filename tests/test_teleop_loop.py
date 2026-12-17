@@ -63,6 +63,24 @@ class TestLoop(unittest.TestCase):
         self.assertIn("[exit] quit requested", lines)
         self.assertEqual(len(clock.sleeps), 4)
 
+    def test_no_steps_until_space_resets(self) -> None:
+        robot = FakeRobot()
+        states = [core.DeviceState(x=0.5), core.DeviceState(x=0.5), core.DeviceState(x=0.5)]
+        lines: list[str] = []
+        code = teleop.run_loop(
+            robot,
+            ScriptedDevice(states),
+            core.Options(),
+            read_keys=ScriptedKeys(["", "", " ", "q"]).read,
+            pacer=core.Pacer(15.0, client_paced=False),
+            max_ticks=10,
+            out=lines.append,
+        )
+        self.assertEqual(code, 0)
+        self.assertEqual(len(robot.steps), 1)  # only after the reset, not on the two ticks before it
+        self.assertEqual(robot.calls[0], ("reset",))
+        self.assertEqual(lines.count("[waiting] press space to reset the arm and start"), 1)
+
     def test_ctrl_c_discards_and_exits_zero(self) -> None:
         robot = FakeRobot()
         reads = iter([" "])

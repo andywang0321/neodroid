@@ -151,7 +151,8 @@ class TestFactory(unittest.TestCase):
             self.assertIsNotNone(build_ports(station_config(gripper=GripperConfig(backend="robotiq"))).ports)
         self.assertEqual(calls["fake_arm"], {})
         self.assertEqual(calls["franky_arm"], {"ip": "172.16.0.2"})
-        self.assertEqual(calls["fake_camera"], {"width": 320, "height": 180})
+        expected_camera = {"width": 320, "height": 180, "record_width": 1280, "record_height": 720}
+        self.assertEqual(calls["fake_camera"], expected_camera)
         self.assertEqual(calls["gripper"], {})
         self.assertEqual(calls["robotiq_gripper"], {"device_id": 9, "com_port": None, "speed": 150, "force": 100})
         self.assertIn("zed_camera", calls)

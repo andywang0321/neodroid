@@ -15,6 +15,7 @@ from typing import Any
 
 import numpy as np
 
+from ..datasets_config import DEFAULT_RECORD_HEIGHT, DEFAULT_RECORD_WIDTH
 from ..hardware.contract import CameraFrame, HardwareFault
 
 CAMERA_FPS = 30
@@ -68,10 +69,19 @@ class ZedCamera:
     and resized to ``(height, width)``; ``close`` stops and joins the thread.
     """
 
-    def __init__(self, serial: int, width: int, height: int) -> None:
+    def __init__(
+        self,
+        serial: int,
+        width: int,
+        height: int,
+        record_width: int = DEFAULT_RECORD_WIDTH,
+        record_height: int = DEFAULT_RECORD_HEIGHT,
+    ) -> None:
         self.serial = serial
         self.width = width
         self.height = height
+        self.record_width = record_width
+        self.record_height = record_height
         self._lock = threading.Lock()
         self._stop = threading.Event()
         self._first_frame = threading.Event()
@@ -122,6 +132,22 @@ class ZedCamera:
 
     def read(self) -> CameraFrame | HardwareFault:
         """Return the freshest frame as resized RGB8, or the capture fault."""
+        snapshot = self._rgb_snapshot()
+        if isinstance(snapshot, HardwareFault):
+            return snapshot
+        rgb, t_capture_ns = snapshot
+        return CameraFrame(rgb=bilinear_resize(rgb, self.width, self.height), t_capture_ns=t_capture_ns)
+
+    def read_full(self) -> CameraFrame | HardwareFault:
+        """Return the native record-resolution RGB8 frame, or the capture fault."""
+        snapshot = self._rgb_snapshot()
+        if isinstance(snapshot, HardwareFault):
+            return snapshot
+        rgb, t_capture_ns = snapshot
+        return CameraFrame(rgb=bilinear_resize(rgb, self.record_width, self.record_height), t_capture_ns=t_capture_ns)
+
+    def _rgb_snapshot(self) -> tuple[np.ndarray, int] | HardwareFault:
+        """The freshest BGRA frame converted to RGB8, before any resize."""
         with self._lock:
             opened = self._camera is not None
             fault = self._fault
@@ -133,8 +159,7 @@ class ZedCamera:
             return fault
         if bgra is None:
             return HardwareFault(kind="camera", message="ZED camera has not produced a frame yet")
-        rgb = bgra[..., :3][..., ::-1].copy()
-        return CameraFrame(rgb=bilinear_resize(rgb, self.width, self.height), t_capture_ns=t_capture_ns)
+        return bgra[..., :3][..., ::-1].copy(), t_capture_ns
 
     def close(self) -> None:
         """Stop and join the capture thread, then close the camera; idempotent."""

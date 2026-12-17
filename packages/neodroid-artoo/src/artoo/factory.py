@@ -7,8 +7,9 @@ names here are the integration contract with the W1/W2 backends:
 
 - ``fake`` robot -> ``artoo.hardware.fake_arm.FakeArm()``
 - ``franky`` robot -> ``artoo.hardware.franky_arm.FrankyArm(ip=...)``
-- ``fake`` camera -> ``artoo.cameras.fake.FakeCamera(width=..., height=...)``
-- ``zed`` camera -> ``artoo.cameras.zed.ZedCamera(serial=..., width=..., height=...)``
+- ``fake`` camera -> ``artoo.cameras.fake.FakeCamera(width=..., height=..., record_width=..., record_height=...)``
+- ``zed`` camera -> ``artoo.cameras.zed.ZedCamera(serial=..., width=..., height=...,
+  record_width=..., record_height=...)``
 - ``null`` gripper -> ``artoo.hardware.null_gripper.NullGripper()``
 - ``robotiq`` gripper -> ``artoo.hardware.robotiq_gripper.RobotiqGripper(device_id=..., ...)``
 """
@@ -98,11 +99,9 @@ def _build_cameras(cameras: Mapping[str, CameraConfig], problems: list[str]) -> 
         if target is None:
             problems.append(f"unknown camera backend {camera.backend!r} for {key!r}")
             continue
-        kwargs = (
-            {"width": camera.width, "height": camera.height}
-            if camera.backend == "fake"
-            else {"serial": camera.serial, "width": camera.width, "height": camera.height}
-        )
+        record = {"record_width": camera.record_width, "record_height": camera.record_height}
+        size = {"width": camera.width, "height": camera.height}
+        kwargs = {**size, **record} if camera.backend == "fake" else {"serial": camera.serial, **size, **record}
         port = _instantiate(target, f"camera backend {camera.backend!r} for {key!r}", kwargs, problems)
         if port is not None:
             ports[key] = port

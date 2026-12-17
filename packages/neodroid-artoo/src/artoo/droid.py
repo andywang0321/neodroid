@@ -20,6 +20,8 @@ import numpy as np
 
 DOF = 7
 ACTION_SIZE = 8  # 7 normalized joint velocities + 1 gripper position
+CARTESIAN_ACTION_SIZE = 7  # 6 normalized Cartesian velocities + 1 gripper position
+CARTESIAN_DOF = 6
 CONTROL_HZ = 15.0
 CONTROL_PERIOD_S = 1.0 / CONTROL_HZ
 
@@ -62,14 +64,14 @@ COLLISION_TORQUE = (40.0,) * DOF
 COLLISION_FORCE = (40.0,) * 6
 
 
-def parse_action(action: object) -> Tuple[Optional[Tuple[float, ...]], Optional[str]]:
-    """Parse one step action; ``(None, None)`` is hold and ``(None, problem)`` is invalid."""
+def _parse_values(action: object, size: int) -> Tuple[Optional[Tuple[float, ...]], Optional[str]]:
+    """Shared action parser: a list of exactly ``size`` finite numbers."""
     if action is None:
         return None, None
     if not isinstance(action, (list, tuple)):
         return None, "action must be a list of numbers"
-    if len(action) != ACTION_SIZE:
-        return None, f"action must have {ACTION_SIZE} values, got {len(action)}"
+    if len(action) != size:
+        return None, f"action must have {size} values, got {len(action)}"
     values: list[float] = []
     for value in action:
         if isinstance(value, bool) or not isinstance(value, (int, float)):
@@ -80,10 +82,34 @@ def parse_action(action: object) -> Tuple[Optional[Tuple[float, ...]], Optional[
     return tuple(values), None
 
 
+def parse_action(action: object) -> Tuple[Optional[Tuple[float, ...]], Optional[str]]:
+    """Parse one step action; ``(None, None)`` is hold and ``(None, problem)`` is invalid."""
+    return _parse_values(action, ACTION_SIZE)
+
+
+def parse_cartesian_action(action: object) -> Tuple[Optional[Tuple[float, ...]], Optional[str]]:
+    """Parse one ``cartesian_velocity`` step action; ``(None, None)`` is hold."""
+    return _parse_values(action, CARTESIAN_ACTION_SIZE)
+
+
 def normalize_velocity(v: np.ndarray) -> np.ndarray:
     """DROID's normalization: the largest absolute component never exceeds 1."""
     v = np.asarray(v, dtype=np.float64)
     return v / np.maximum(np.max(np.abs(v)), 1.0)
+
+
+def normalize_cartesian_velocity(v: np.ndarray) -> np.ndarray:
+    """DROID's l2 normalization: each triple is scaled only when its norm exceeds 1."""
+    v = np.asarray(v, dtype=np.float64)
+    linear = v[:3] / max(float(np.linalg.norm(v[:3])), 1.0)
+    angular = v[3:6] / max(float(np.linalg.norm(v[3:6])), 1.0)
+    return np.concatenate([linear, angular])
+
+
+def cartesian_delta(values: Tuple[float, ...] | np.ndarray) -> np.ndarray:
+    """Per-tick flange delta ``[linear * 0.075, angular * 0.15]`` for a 7-value action."""
+    normalized = normalize_cartesian_velocity(np.asarray(values[:6], dtype=np.float64))
+    return normalized * np.array([MAX_LIN_DELTA] * 3 + [MAX_ROT_DELTA] * 3)
 
 
 def target_from_action(q_measured: np.ndarray, values: Tuple[float, ...]) -> np.ndarray:

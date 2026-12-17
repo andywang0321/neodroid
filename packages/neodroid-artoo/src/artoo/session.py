@@ -12,7 +12,6 @@ wire ``error``, never a stack trace.
 from __future__ import annotations
 
 import asyncio
-import statistics
 import time
 import uuid
 from collections.abc import Mapping
@@ -32,15 +31,20 @@ from websockets.exceptions import ConnectionClosed
 
 from . import __version__
 from .hardware.contract import HardwareFault
+from .recording.recorder import Recorder
+from .recording.wire import RecordingScene, RecordingWire
 from .session_support import (
     SessionEnd,
     SessionGate,
     SessionStats,
     SessionTiming,
     StationPort,
+    achieved_rate_hz,
     action_mode_from,
     request_seq_from,
     send_error,
+    station_warnings,
+    tick_jitter_ms,
 )
 
 _LATE_ACTION = "late_action"
@@ -55,11 +59,13 @@ class Session:
         manifest: Mapping[str, Any],
         timing: SessionTiming,
         gate: SessionGate | None = None,
+        recorder: Recorder | None = None,
     ) -> None:
         self._station = station
         self._manifest = manifest
         self._timing = timing
         self._gate = gate
+        self._recording = RecordingWire(recorder, self._raise_fault)
         self._faulted = False
         self._camera_keys = tuple(manifest["cameras"])
         self._period_s = 1.0 / timing.rate_hz
@@ -76,6 +82,7 @@ class Session:
         except ConnectionClosed:
             return
         finally:
+            self._recording.abort()
             if self._gate is not None:
                 await self._gate.release(self._faulted)
 
@@ -121,6 +128,8 @@ class Session:
             await self._step(websocket, message, request_seq_from(message))
         elif kind == "spec":
             await self._spec(websocket, request_seq_from(message))
+        elif self._recording.handles(kind):
+            await self._recording.handle(websocket, message, request_seq_from(message), self._recording_scene())
         elif kind == "close":
             await websocket.send(dumps({"type": "closed"}))
             return False
@@ -129,6 +138,7 @@ class Session:
         return True
 
     async def _reset(self, websocket: ServerConnection, seq: int) -> None:
+        self._recording.abort()
         station = await self._ensure_station()
         fault = await asyncio.to_thread(station.reset)
         if fault is not None:
@@ -156,9 +166,11 @@ class Session:
             self._raise_fault(outcome)
         if outcome is not None:
             raise SessionEnd(ErrorCode.INVALID_ACTION, outcome)
+        apply_warnings = station_warnings(station)
         step_number = self._stats.tick + 1
-        warnings = await self._wait_for_deadline(websocket, t0, arrived, step_number)
+        warnings = [*apply_warnings, *await self._wait_for_deadline(websocket, t0, arrived, step_number)]
         self._stats.tick = step_number
+        warnings = self._recording.record_step(station, warnings, action, mode, apply_ns)
         await self._send_observation(
             websocket,
             seq=seq,
@@ -188,12 +200,13 @@ class Session:
         data = {
             "control_rate_hz": self._timing.rate_hz,
             "cadence": self._timing.cadence,
-            "achieved_rate_hz": self._achieved_rate_hz(),
+            "achieved_rate_hz": achieved_rate_hz(self._stats.t0, self._stats.tick, time.monotonic()),
             "n_ticks": self._stats.tick,
             "late_actions": self._stats.late_actions,
             **dict(station_spec),
-            "tick_jitter_ms": self._tick_jitter_ms(),
+            "tick_jitter_ms": tick_jitter_ms(self._stats.captures),
             "lifecycle": lifecycle,
+            "recording": self._recording.spec(),
             "build": {"artoo": __version__, "protocol": API_VERSION},
         }
         await websocket.send(dumps({"type": "spec_response", "request_seq": seq, "data": data}))
@@ -215,6 +228,9 @@ class Session:
         images = station.images()
         if isinstance(images, HardwareFault):
             self._raise_fault(images)
+        fault = self._recording.capture(station, self._stats.tick, capture_ns, values)
+        if fault is not None:
+            self._raise_fault(fault)
         sizes = {key: image.shape[:2] for key, image in images.items()}
         entries = [
             {
@@ -270,19 +286,8 @@ class Session:
     def _gate_spec(self) -> Mapping[str, Any]:
         return self._gate.station_spec() if self._gate is not None else {}
 
-    def _achieved_rate_hz(self) -> float:
-        t0 = self._stats.t0
-        if t0 is None or self._stats.tick == 0:
-            return 0.0
-        wall_s = time.monotonic() - t0
-        return self._stats.tick / wall_s if wall_s > 0 else 0.0
-
-    def _tick_jitter_ms(self) -> float:
-        captures = self._stats.captures
-        periods = [later - earlier for earlier, later in zip(captures, captures[1:])]
-        if not periods:
-            return 0.0
-        return statistics.pstdev(periods) * 1000.0
+    def _recording_scene(self) -> RecordingScene:
+        return RecordingScene(self._station, self._stats.tick, self._stats.t0 is not None)
 
 
 def __getattr__(name: str) -> Any:

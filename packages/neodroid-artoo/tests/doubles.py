@@ -13,6 +13,7 @@ from typing import Any
 import numpy as np
 from artoo import droid
 from artoo.config import POLICY_CAMERA_KEYS, CameraConfig, GripperConfig, RobotConfig, ServerConfig, StationConfig
+from artoo.datasets_config import DatasetsConfig
 from artoo.factory import StationPorts
 from artoo.hardware.contract import (
     ArmState,
@@ -209,12 +210,14 @@ def station_config(
     robot: RobotConfig | None = None,
     cameras: dict[str, CameraConfig] | None = None,
     gripper: GripperConfig | None = None,
+    datasets: DatasetsConfig | None = None,
 ) -> StationConfig:
-    """A valid dev-machine :class:`StationConfig` (fake backends)."""
+    """A valid dev-machine :class:`StationConfig` (fake backends); no dataset service by default."""
     values: dict[str, Any] = {
         "server": ServerConfig(host=host, port=port, rate_hz=rate_hz, action_timeout_s=action_timeout_s),
         "robot": robot if robot is not None else RobotConfig(backend="fake"),
         "cameras": cameras if cameras is not None else fake_cameras(),
         "gripper": gripper if gripper is not None else GripperConfig(),
+        "datasets": datasets if datasets is not None else DatasetsConfig(port=0),
     }
     return StationConfig(**values)

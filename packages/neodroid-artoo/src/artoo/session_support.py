@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import statistics
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any, Protocol
@@ -103,3 +104,26 @@ def request_seq_from(message: Mapping[str, Any]) -> int:
     if isinstance(seq, bool) or not isinstance(seq, int) or not 0 <= seq <= 2**64 - 1:
         raise SessionEnd(ErrorCode.PROTOCOL, "request is missing an integer 'seq' in 0..2**64-1")
     return seq
+
+
+def achieved_rate_hz(t0: float | None, tick: int, now: float) -> float:
+    """Ticks per wall second since the reset observation; zero until the first tick."""
+    if t0 is None or tick == 0:
+        return 0.0
+    wall_s = now - t0
+    return tick / wall_s if wall_s > 0 else 0.0
+
+
+def tick_jitter_ms(captures: Sequence[float]) -> float:
+    """The standard deviation of the observation capture periods, in milliseconds."""
+    periods = [later - earlier for earlier, later in zip(captures, captures[1:])]
+    return statistics.pstdev(periods) * 1000.0 if periods else 0.0
+
+
+def station_warnings(station: object) -> list[str]:
+    """Non-terminal warnings from the station's most recent apply, when it reports them."""
+    getter = getattr(station, "last_warnings", None)
+    if not callable(getter):
+        return []
+    value = getter()
+    return [str(item) for item in value] if value else []

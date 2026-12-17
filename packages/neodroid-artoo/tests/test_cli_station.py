@@ -44,6 +44,9 @@ backend = "{robot}"
 [cameras]
 "observation/wrist_image_left" = {{ backend = "{camera}", serial = 0, width = 320, height = 180 }}
 "observation/exterior_image_1_left" = {{ backend = "{camera}", serial = 1, width = 320, height = 180 }}
+
+[datasets]
+port = 0
 """
 
 

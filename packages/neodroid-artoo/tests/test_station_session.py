@@ -235,6 +235,7 @@ class TestSpec(StationSessionCase):
                 "tick_jitter_ms",
                 "cadence",
                 "lifecycle",
+                "recording",
                 "build",
             },
         )

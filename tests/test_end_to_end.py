@@ -108,6 +108,10 @@ def fake_station_config(directory: Path, port: int) -> Path:
                 '"observation/wrist_image_left" = { backend = "fake", serial = 0, width = 320, height = 180 }',
                 '"observation/exterior_image_1_left" = { backend = "fake", serial = 0, width = 320, height = 180 }',
                 "",
+                "[datasets]",
+                f'root = "{directory / "datasets"}"',
+                "port = 0",
+                "",
             ]
         ),
         encoding="utf-8",

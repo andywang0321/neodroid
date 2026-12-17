@@ -100,7 +100,7 @@ Teleop only (no dataset; nothing is recorded):
 | `--task` | — | task string stored with each episode; required with `--dataset` |
 | `--format` | `v3.0` | dataset format; must be in `manifest.recording.formats` |
 | `--device` | first device | pyspacemouse device name (e.g. `SpaceNavigator`) |
-| `--device-index` | `0` | index among identical connected devices |
+| `--device-index` | auto | index among identical connected devices; a UniversalReceiver's 6-axis interface is index 4 |
 | `--deadband` | `0.05` | per-axis deadband: `|value| <= deadband` becomes 0 |
 | `--invert` | — | comma list of axes to flip: `x,y,z,rx,ry,rz` |
 | `--no-gripper-toggle` | off | mouse buttons do not toggle the gripper |
@@ -118,6 +118,15 @@ keys: [space/enter] start/reset  [s] stop success  [f] stop failure  [r] redo  [
 The helper fails early (exit code 2) with a clear message when the station
 does not advertise `cartesian_velocity`, when `--dataset` is passed to a
 station with no recording capability, or when `--format` is not advertised.
+
+**Universal Receiver.** A 3Dconnexion Universal Receiver exposes five HID
+interfaces with the same VID/PID. `pyspacemouse.open()`'s default
+`device_index=0` opens one that carries no axis data (the axes stay 0 and the
+arm does not move while the keyboard still works). On Linux the helper reads
+each interface's HID report descriptor and opens the one with the Generic
+Desktop multi-axis input (`Usage Page 1 / Usage 8`); on the current `chopper`
+that is `/dev/hidraw6`, `--device-index 4`. If auto-selection is not possible
+(e.g. another OS), pass `--device-index 4` (or `--device`).
 
 ## After a station fault
 
@@ -294,6 +303,7 @@ SpaceMouse read error, `2` a usage or setup problem (bad flags, missing
 |---|---|---|
 | `teleop: pyspacemouse is not installed; run ...` | optional dependency missing (or removed by `uv sync`) | run the `uv pip install --python .venv/bin/python pyspacemouse` line; run the helper with `.venv/bin/python`, not `uv run` |
 | `teleop: could not open a SpaceMouse: ... No connected or supported devices found` | the mouse is not on this machine, or no permission | plug it into the client; Linux udev rule; macOS Input Monitoring; check `.venv/bin/pyspacemouse --list-connected`; select with `--device` / `--device-index` |
+| the mouse opens (`UniversalReceiver found`) and the keyboard works, but the arm does not move and no `ik_failure` warning appears | a UniversalReceiver exposes several HID interfaces; `device_index=0` is not the 6-axis one and reads all-zero axes | the helper auto-selects the 6-axis interface on Linux; otherwise pass `--device-index 4` |
 | `teleop: the station does not advertise the 'cartesian_velocity' action mode` | the mock station (`artoo-mock`), or an old station | run the hardware station (`artoo --config artoo.toml`); the mock advertises `joint_velocity` only |
 | `teleop: the station reports no recording capability (recording.formats is empty)` | `--dataset` passed to a station without a recorder | run teleop-only without `--dataset`, or start the full station (see above) |
 | `teleop: --format 'v2.1' is not available on the station; choose from [...]` | the station does not advertise that format | use one of the listed formats; an existing dataset's format is fixed — use its format |

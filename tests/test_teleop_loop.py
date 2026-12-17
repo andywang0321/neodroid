@@ -263,6 +263,43 @@ class TestDeviceOpening(unittest.TestCase):
             self.assertEqual(teleop.open_device("SpaceNavigator", 2), "the-device")
         self.assertEqual(calls, [{"device": "SpaceNavigator", "device_index": 2}])
 
+    def test_pick_device_path_finds_the_six_axis_descriptor(self) -> None:
+        descriptors = {"/dev/hidraw1": b"\x06\x0a\xff", "/dev/hidraw6": b"\x06\x00\xff\x05\x01\x09\x08"}
+        self.assertEqual(teleop.pick_device_path(list(descriptors), descriptors.__getitem__), "/dev/hidraw6")
+
+    def test_pick_device_path_ignores_missing_descriptors(self) -> None:
+        def missing(_path: str) -> bytes:
+            raise OSError("no descriptor")
+
+        self.assertIsNone(teleop.pick_device_path(["/dev/hidraw1"], missing))
+
+    def test_auto_open_uses_the_six_axis_path_when_found(self) -> None:
+        calls: list[str] = []
+        connected = {"/dev/hidraw1": "UniversalReceiver", "/dev/hidraw6": "UniversalReceiver"}
+        fake = SimpleNamespace(
+            get_connected_devices_by_path=lambda: connected,
+            open_by_path=lambda path, **kwargs: calls.append(path) or "six-axis-device",
+        )
+        with (
+            mock.patch.dict(sys.modules, {"pyspacemouse": fake}),
+            mock.patch.object(teleop, "pick_device_path", return_value="/dev/hidraw6"),
+        ):
+            self.assertEqual(teleop.open_device(), "six-axis-device")
+        self.assertEqual(calls, ["/dev/hidraw6"])
+
+    def test_auto_open_falls_back_to_the_default_device(self) -> None:
+        calls: list[dict[str, Any]] = []
+        fake = SimpleNamespace(
+            get_connected_devices_by_path=lambda: {"/dev/hidraw1": "UniversalReceiver"},
+            open=lambda **kwargs: calls.append(kwargs) or "default-device",
+        )
+        with (
+            mock.patch.dict(sys.modules, {"pyspacemouse": fake}),
+            mock.patch.object(teleop, "pick_device_path", return_value=None),
+        ):
+            self.assertEqual(teleop.open_device(), "default-device")
+        self.assertEqual(calls, [{}])
+
     def test_key_reader_requires_a_terminal(self) -> None:
         with tempfile.TemporaryFile() as stream, self.assertRaises(teleop.UsageError):
             teleop.KeyReader(stream).__enter__()

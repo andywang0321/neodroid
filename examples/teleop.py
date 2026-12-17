@@ -17,6 +17,7 @@ import termios
 import threading
 import tty
 from collections.abc import Callable, Sequence
+from pathlib import Path
 from typing import Any
 
 import teleop_core as core
@@ -110,6 +111,29 @@ class SpaceMouseReader:
             self._stop.wait(self._interval)
 
 
+def pick_device_path(paths: Sequence[str], read_descriptor: Callable[[str], bytes] | None = None) -> str | None:
+    """Return the path whose HID report descriptor has the 6-axis Generic Desktop input.
+
+    A 3Dconnexion Universal Receiver exposes several HID interfaces with the same
+    VID/PID; ``pyspacemouse.open()``'s default ``device_index=0`` opens one that
+    carries no axis data. Linux keeps each interface's report descriptor in
+    sysfs, which tells them apart: the axes are Usage Page 1, Usage 8.
+    """
+    if read_descriptor is None:
+
+        def read_descriptor(path: str) -> bytes:
+            return Path(f"/sys/class/hidraw/{Path(path).name}/device/report_descriptor").read_bytes()
+
+    for path in paths:
+        try:
+            raw = read_descriptor(path)
+        except OSError:
+            continue
+        if b"\x05\x01\x09\x08" in raw:
+            return path
+    return None
+
+
 def open_device(name: str | None = None, index: int | None = None) -> Any:
     """Open a SpaceMouse; pyspacemouse is imported here so tests need no device."""
     try:
@@ -118,6 +142,17 @@ def open_device(name: str | None = None, index: int | None = None) -> Any:
         raise UsageError(
             "pyspacemouse is not installed; run `uv pip install --python .venv/bin/python pyspacemouse`"
         ) from exc
+    if name is None and index is None:
+        try:
+            paths = list(pyspacemouse.get_connected_devices_by_path())
+        except Exception:
+            paths = []
+        path = pick_device_path(paths)
+        if path is not None:
+            try:
+                return pyspacemouse.open_by_path(path)
+            except (ImportError, OSError, RuntimeError, ValueError) as exc:
+                raise UsageError(f"could not open a SpaceMouse: {exc}") from exc
     kwargs: dict[str, Any] = {}
     if name is not None:
         kwargs["device"] = name

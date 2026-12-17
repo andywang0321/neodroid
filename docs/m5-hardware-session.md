@@ -244,7 +244,8 @@ warnings, the `artoo` exit code.
 | symptom | likely cause | fix |
 |---|---|---|
 | helper: `teleop: could not open a SpaceMouse: ...` | not plugged in, or no HID permission | `lsusb`, `ls -l /dev/hidraw*`; the udev rule in `teleop.md` |
-| arm moves the wrong way / not at all | axis sign or deadband | `--invert x,...`, `--deadband` |
+| arm moves the wrong way | axis sign | `--invert x,...` |
+| arm does not move but the keyboard works and there is no `ik_failure` warning | UniversalReceiver exposes several HID interfaces; the default one has no axis data | the helper auto-selects the 6-axis interface on Linux; otherwise `--device-index 4` |
 | `ik_failure` warnings while pushing | target at joint limit / singular | ease off; the station holds the last target and keeps the session |
 | `RecordingError: insufficient_space` | free space < `min_free_gb` | free space on `bb8`, or lower `[datasets] min_free_gb` |
 | `RecordingError: format_mismatch` | dataset exists with the other format | use a new dataset name |

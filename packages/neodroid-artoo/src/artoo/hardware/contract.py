@@ -136,6 +136,10 @@ class ArmPort(Protocol):
 
     def read(self) -> ArmState | HardwareFault: ...
 
+    def jacobian(self, q: np.ndarray) -> np.ndarray | HardwareFault:
+        """The 6x7 base-frame zero Jacobian at the flange for joints ``q``: ``[linear; angular]``."""
+        ...
+
     def recover(self) -> HardwareFault | None: ...
 
     def set_collision_behavior(self, thresholds: CollisionThresholds) -> HardwareFault | None: ...
@@ -152,6 +156,8 @@ class ArmPort(Protocol):
 class CameraPort(Protocol):
     """One RGB8 stream; ``read`` returns the freshest frame.
 
+    ``read_full`` returns the native (record-resolution) frame the recorder
+    writes, not the downscaled policy stream.
     ``pause`` stops grabbing while keeping the SDK open (best effort);
     ``resume`` restarts grabbing before the next session. Both are idempotent.
     """
@@ -159,6 +165,8 @@ class CameraPort(Protocol):
     def open(self) -> HardwareFault | None: ...
 
     def read(self) -> CameraFrame | HardwareFault: ...
+
+    def read_full(self) -> CameraFrame | HardwareFault: ...
 
     def pause(self) -> None: ...
 

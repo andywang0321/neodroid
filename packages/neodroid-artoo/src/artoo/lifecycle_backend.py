@@ -89,6 +89,7 @@ class HardwareBackend:
             reset_on_start=config.robot.reset_on_start,
             reset_relative_dynamics=config.robot.reset_relative_dynamics,
             camera_sizes={key: (camera.width, camera.height) for key, camera in config.cameras.items()},
+            record_sizes={key: (camera.record_width, camera.record_height) for key, camera in config.cameras.items()},
             reset_joints=config.robot.reset_joints,
             park_joints=config.lifecycle.park_joints,
         )

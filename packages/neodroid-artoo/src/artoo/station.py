@@ -1,71 +1,38 @@
 """The real station behind the shared session: arm, cameras and gripper.
 
-The station maps one DROID action to an absolute joint target with the frozen
-``droid`` constants, guards the joint limits, sends the target to the arm's
-impedance motion, and returns the M0 observation values plus one RGB8 frame per
-configured camera. Hardware failures are :class:`HardwareFault` values; the
-session maps them to the retryable ``hardware_fault`` wire error (M4 contract).
+The station maps one action through the selected mode to an absolute joint
+target with the frozen ``droid`` constants, guards the joint limits, sends the
+target to the arm's impedance motion, and returns the M0 observation values plus
+one RGB8 frame per configured camera. ``joint_velocity`` is the DROID action;
+``cartesian_velocity`` is a base-frame flange twist resolved by the pure-numpy
+IK in :mod:`artoo.teleop`. ``record_images`` adds the record-resolution frames
+the recorder writes. Hardware failures are :class:`HardwareFault` values; the
+session maps them to the retryable ``hardware_fault`` wire error.
 """
 
 from __future__ import annotations
 
 import threading
 from collections.abc import Mapping
-from dataclasses import dataclass, field
 from typing import Any
 
 import numpy as np
 
-from . import droid
-from .hardware.contract import (
-    ArmPort,
-    ArmState,
-    CameraFrame,
-    CameraPort,
-    CollisionThresholds,
-    GripperPort,
-    HardwareFault,
-    ImpedanceGains,
+from . import droid, teleop
+from .hardware.contract import ArmPort, CameraPort, GripperPort, HardwareFault
+from .station_support import (
+    GRIPPER_MAX,
+    GRIPPER_MIN,
+    StationSettings,
+    clip,
+    droid_collision_thresholds,
+    droid_gains,
+    frame_problem,
+    state_fault,
 )
 
-#: Keep targets this far inside the DROID joint limits (safety rules, docs/architecture.md).
-JOINT_LIMIT_MARGIN_RAD = 0.01
-GRIPPER_MIN = 0.0
-GRIPPER_MAX = 1.0
-
-
-@dataclass(frozen=True)
-class StationSettings:
-    """The hardware-station knobs that come from ``StationConfig``."""
-
-    reset_on_start: bool = True
-    reset_relative_dynamics: float = 0.1
-    joint_margin_rad: float = JOINT_LIMIT_MARGIN_RAD
-    camera_sizes: Mapping[str, tuple[int, int]] = field(default_factory=dict)
-    #: Optional position-mode reset pose; ``None`` means DROID's reset pose.
-    reset_joints: tuple[float, ...] | None = None
-    #: Pose held while the station is warm but idle; ``None`` means the reset pose.
-    park_joints: tuple[float, ...] | None = None
-
-
-def droid_gains() -> ImpedanceGains:
-    """DROID's joint and Cartesian impedance gains, as ``franky`` wants them."""
-    return ImpedanceGains(
-        stiffness=tuple(float(value) for value in droid.KQ),
-        damping=tuple(float(value) for value in droid.KQD),
-        cartesian_stiffness=tuple(float(value) for value in np.diag(droid.KX)),
-        cartesian_damping=tuple(float(value) for value in np.diag(droid.KXD)),
-    )
-
-
-def droid_collision_thresholds() -> CollisionThresholds:
-    """DROID's 40 Nm / 40 N collision behaviour, on every joint and axis."""
-    return CollisionThresholds(
-        lower_torque=tuple(float(value) for value in droid.COLLISION_TORQUE),
-        upper_torque=tuple(float(value) for value in droid.COLLISION_TORQUE),
-        lower_force=tuple(float(value) for value in droid.COLLISION_FORCE),
-        upper_force=tuple(float(value) for value in droid.COLLISION_FORCE),
-    )
+_JOINT_MODE = "joint_velocity"
+_CARTESIAN_MODE = "cartesian_velocity"
 
 
 class HardwareStation:
@@ -84,6 +51,8 @@ class HardwareStation:
         self._settings = settings
         self._q_d: np.ndarray | None = None
         self._normalizations = 0
+        self._last_canonical: tuple[float, ...] | None = None
+        self._last_warnings: tuple[str, ...] = ()
         self._lock = threading.RLock()
 
     def reset(self) -> HardwareFault | None:
@@ -117,6 +86,8 @@ class HardwareStation:
 
     def _prepare(self, target: np.ndarray | tuple[float, ...] | None) -> HardwareFault | None:
         """Apply the common reset sequence; ``target=None`` holds the measured pose."""
+        self._last_canonical = None
+        self._last_warnings = ()
         fault = self._arm.stop_impedance()
         if fault is None:
             fault = self._arm.recover()
@@ -142,23 +113,39 @@ class HardwareStation:
         state = self._arm.read()
         if isinstance(state, HardwareFault):
             return state
-        fault = _state_fault(state)
+        fault = state_fault(state)
         if fault is not None:
             return fault
         self._q_d = np.asarray(state.q, dtype=np.float64).copy()
         return None
 
     def apply(self, action: object, mode: str = "joint_velocity") -> HardwareFault | str | None:
-        """Map one action through the selected action mode and send the target."""
-        if mode != "joint_velocity":
+        """Map one action through the selected mode and send the target.
+
+        ``None`` means accepted (possibly with a non-terminal warning exposed by
+        :meth:`last_warnings`), a string is a terminal invalid-action problem, and
+        a :class:`HardwareFault` is a hardware failure. A Cartesian IK failure is
+        not terminal: the previous target is held and ``last_warnings()`` reports
+        ``"ik_failure"``.
+        """
+        self._last_canonical = None
+        self._last_warnings = ()
+        if mode not in (_JOINT_MODE, _CARTESIAN_MODE):
             return f"unsupported action mode {mode!r}"
+        if action is None:
+            return self._apply_joint(None)
+        if mode == _CARTESIAN_MODE:
+            return self._apply_cartesian(action)
+        return self._apply_joint(action)
+
+    def _apply_joint(self, action: object) -> HardwareFault | str | None:
         values, problem = droid.parse_action(action)
         if problem is not None:
             return problem
         state = self._arm.read()
         if isinstance(state, HardwareFault):
             return state
-        fault = _state_fault(state)
+        fault = state_fault(state)
         if fault is not None:
             return fault
         q_d = self._target(state.q, values)
@@ -168,18 +155,81 @@ class HardwareStation:
         if fault is not None:
             return fault
         self._q_d = q_d
-        if values is not None:
-            fault = self._gripper.command(_clip(values[droid.DOF], GRIPPER_MIN, GRIPPER_MAX))
-            if fault is not None:
-                return fault
+        if values is None:
+            return None
+        fault = self._gripper.command(clip(values[droid.DOF], GRIPPER_MIN, GRIPPER_MAX))
+        if fault is not None:
+            return fault
+        self._last_canonical = self._canonical_joint(values)
         return None
+
+    def _apply_cartesian(self, action: object) -> HardwareFault | str | None:
+        values, problem = droid.parse_cartesian_action(action)
+        if problem is not None:
+            return problem
+        if values is None:
+            return self._apply_joint(None)  # a null action holds in every mode
+        state = self._arm.read()
+        if isinstance(state, HardwareFault):
+            return state
+        fault = state_fault(state)
+        if fault is not None:
+            return fault
+        q = np.asarray(state.q, dtype=np.float64)
+        jacobian = self._arm.jacobian(q)
+        if isinstance(jacobian, HardwareFault):
+            return jacobian
+        return self._commit_cartesian(q, jacobian, values)
+
+    def _commit_cartesian(
+        self, q: np.ndarray, jacobian: np.ndarray, values: tuple[float, ...]
+    ) -> HardwareFault | str | None:
+        """Solve the IK for the twist, then send the target like a joint action."""
+        raw = np.asarray(values[: droid.CARTESIAN_DOF], dtype=np.float64).reshape(2, 3)
+        if np.any(np.linalg.norm(raw, axis=1) > 1.0):
+            self._normalizations += 1
+        result = teleop.solve_cartesian_delta(q, jacobian, droid.cartesian_delta(values))
+        dq = result.dq
+        if dq is None:
+            self._last_warnings = ("ik_failure",)
+            return None
+        q_d = q + dq
+        if not droid.within_limits(q_d, self._settings.joint_margin_rad):
+            return "action target is outside the DROID joint limits"
+        fault = self._arm.set_target(q_d)
+        if fault is not None:
+            return fault
+        self._q_d = q_d
+        gripper = clip(values[droid.CARTESIAN_DOF], GRIPPER_MIN, GRIPPER_MAX)
+        fault = self._gripper.command(gripper)
+        if fault is not None:
+            return fault
+        self._last_canonical = tuple(float(value) for value in dq / droid.ACTION_SCALE) + (gripper,)
+        return None
+
+    def _canonical_joint(self, values: tuple[float, ...]) -> tuple[float, ...]:
+        normalized = droid.normalize_velocity(np.asarray(values[: droid.DOF], dtype=np.float64))
+        gripper = clip(values[droid.DOF], GRIPPER_MIN, GRIPPER_MAX)
+        return tuple(float(value) for value in normalized) + (gripper,)
+
+    def last_canonical_action(self) -> tuple[float, ...] | None:
+        """Canonical joint-velocity 8-vector applied by the most recent accepted action.
+
+        ``None`` before any action and after reset/hold/park, a null hold, or an
+        IK failure (nothing was applied; the recorder writes the zero-joint action).
+        """
+        return self._last_canonical
+
+    def last_warnings(self) -> tuple[str, ...]:
+        """Non-terminal warnings of the most recent ``apply`` call (e.g. ``"ik_failure"``)."""
+        return self._last_warnings
 
     def observe(self) -> Mapping[str, list[float]] | HardwareFault:
         """The M0 observation values from one fresh arm and gripper read."""
         state = self._arm.read()
         if isinstance(state, HardwareFault):
             return state
-        fault = _state_fault(state)
+        fault = state_fault(state)
         if fault is not None:
             return fault
         grip = self._gripper.read()
@@ -197,12 +247,20 @@ class HardwareStation:
 
     def images(self) -> Mapping[str, np.ndarray] | HardwareFault:
         """One fresh RGB8 frame per configured camera key."""
+        return self._capture_images(full=False)
+
+    def record_images(self) -> Mapping[str, np.ndarray] | HardwareFault:
+        """One fresh RGB8 frame per camera at the record resolution (for the recorder)."""
+        return self._capture_images(full=True)
+
+    def _capture_images(self, *, full: bool) -> Mapping[str, np.ndarray] | HardwareFault:
         images: dict[str, np.ndarray] = {}
+        sizes = self._settings.record_sizes if full else self._settings.camera_sizes
         for key, camera in self._cameras.items():
-            frame = camera.read()
+            frame = camera.read_full() if full else camera.read()
             if isinstance(frame, HardwareFault):
                 return frame
-            problem = _frame_problem(key, frame, self._settings.camera_sizes.get(key))
+            problem = frame_problem(key, frame, sizes.get(key))
             if problem is not None:
                 return HardwareFault("camera", problem)
             images[key] = np.asarray(frame.rgb)
@@ -227,26 +285,3 @@ class HardwareStation:
         if max(abs(value) for value in values[: droid.DOF]) > 1.0:
             self._normalizations += 1
         return droid.target_from_action(q_measured, values)
-
-
-def _state_fault(state: ArmState) -> HardwareFault | None:
-    """A non-zero robot error is a reflex (session ends); malformed state is a bug."""
-    if state.error_code != 0:
-        return HardwareFault("reflex", state.error_message or f"arm error code {state.error_code}")
-    problems = state.problems()
-    return HardwareFault("command", "; ".join(problems)) if problems else None
-
-
-def _frame_problem(key: str, frame: CameraFrame, expected: tuple[int, int] | None) -> str | None:
-    rgb = np.asarray(frame.rgb)
-    if rgb.dtype != np.uint8:
-        return f"camera {key!r} frame dtype is {rgb.dtype}, expected uint8"
-    if rgb.ndim != 3 or rgb.shape[2] != 3:
-        return f"camera {key!r} frame shape is {rgb.shape}, expected (height, width, 3)"
-    if expected is not None and rgb.shape[:2] != (expected[1], expected[0]):
-        return f"camera {key!r} frame shape is {rgb.shape[:2]}, config says {expected} (width, height)"
-    return None
-
-
-def _clip(value: float, low: float, high: float) -> float:
-    return min(max(value, low), high)

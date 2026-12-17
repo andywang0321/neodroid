@@ -27,6 +27,10 @@ MAX_STEP = JOINT_VEL_LIMITS * CONTROL_PERIOD_S
 #: Joint limits as a pair of broadcastable arrays.
 _LOWER = JOINT_LIMITS[:, 0]
 _UPPER = JOINT_LIMITS[:, 1]
+#: The fake plant has no kinematics: a constant, well-conditioned 6x7 stand-in
+#: (``[I6; 0]``) so the full station can exercise the Cartesian path on a dev box.
+FAKE_JACOBIAN = np.zeros((6, DOF), dtype=np.float64)
+FAKE_JACOBIAN[:6, :6] = np.eye(6)
 
 
 class FakeArm:
@@ -63,6 +67,16 @@ class FakeArm:
         self.q = self.q + delta
         self.dq = delta / CONTROL_PERIOD_S
         return ArmState(q=self.q.copy(), dq=self.dq.copy(), t_state_ns=self.ticks * TICK_NS, error_code=0)
+
+    def jacobian(self, q: np.ndarray) -> np.ndarray | HardwareFault:
+        """The constant fake 6x7 zero Jacobian (``[I6; 0]``), ``[linear; angular]``."""
+        fault = self._require_connected("jacobian")
+        if fault is not None:
+            return fault
+        problem = _joint_problem(np.asarray(q, dtype=np.float64), "jacobian q")
+        if problem is not None:
+            return HardwareFault(kind="command", message=problem)
+        return FAKE_JACOBIAN.copy()
 
     def recover(self) -> HardwareFault | None:
         """Drop impedance control and hold the measured pose."""

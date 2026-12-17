@@ -1,19 +1,13 @@
 """The real Franka Panda arm behind the frozen :class:`ArmPort`, via ``franky``.
 
-``franky`` is imported lazily inside :meth:`FrankyArm.connect`, so importing
-this module (and the whole ``artoo`` package) works on the dev machine where the
-wheel is not installed; a missing wheel is an ``unsupported`` fault, not a
-traceback.
-
-The controller is DROID's, see ``docs/architecture.md``: a
+``franky`` is lazily imported in :meth:`FrankyArm.connect`; a missing wheel is an
+``unsupported`` fault, not a traceback. The controller is DROID's: a
 ``JointImpedanceTrackingMotion`` started through ``Robot.move`` with
-``limit_rate=True`` and ``cutoff_frequency=100`` so the control box applies
-DROID's torque filtering, and a ``JointReference`` published every tick (ZOH).
-
-Expected hardware failures are :class:`HardwareFault` values mapped from
-``franky`` exceptions: network/protocol/realtime problems are ``connection``,
-a preempted control loop (reflex) is ``reflex``, rejected commands are
-``command``, and a mismatched franky wheel or model is ``unsupported``.
+``limit_rate=True`` and ``cutoff_frequency=100``, and a ``JointReference``
+published every tick (ZOH). Expected failures are :class:`HardwareFault` values:
+network/protocol/realtime are ``connection``, a preempted control loop is
+``reflex``, rejected commands are ``command``, and a mismatched franky wheel or
+model is ``unsupported``.
 """
 
 from __future__ import annotations
@@ -25,7 +19,7 @@ from typing import Any
 import numpy as np
 
 from artoo.droid import DOF
-from artoo.hardware.contract import ArmState, CollisionThresholds, HardwareFault, ImpedanceGains
+from artoo.hardware.contract import CARTESIAN_DOF, ArmState, CollisionThresholds, HardwareFault, ImpedanceGains
 
 #: Every exception franky 2.1 registers, across libfranka server versions.
 _EXCEPTION_NAMES = (
@@ -110,6 +104,25 @@ class FrankyArm:
         except _franky_errors(franky) as exc:
             return _fault("read", exc)
         return ArmState(q=q, dq=dq, t_state_ns=t_state_ns, error_code=int(has_errors), error_message=error_message)
+
+    def jacobian(self, q: np.ndarray) -> np.ndarray | HardwareFault:
+        """Base-frame 6x7 zero Jacobian at the flange origin, ``[linear; angular]``."""
+        fault = self._connection_fault("jacobian")
+        if fault is not None:
+            return fault
+        joint_positions = np.asarray(q, dtype=np.float64)
+        problem = _joint_problem(joint_positions, "jacobian q")
+        if problem is not None:
+            return HardwareFault(kind="command", message=problem)
+        robot, franky = self._robot, self._franky
+        try:
+            # franky 2.1: zero_jacobian(frame, q, F_T_EE, EE_T_K); identity affines keep the flange origin.
+            raw = robot.model.zero_jacobian(franky.Frame.Flange, joint_positions, franky.Affine(), franky.Affine())
+        except _franky_errors(franky) as exc:
+            return _fault("jacobian", exc)
+        except (AttributeError, TypeError) as exc:
+            return HardwareFault(kind="unsupported", message=f"jacobian failed: {type(exc).__name__}: {exc}")
+        return _as_jacobian(raw)
 
     def recover(self) -> HardwareFault | None:
         """Run franky's automatic error recovery (required before moving after a reflex)."""
@@ -272,3 +285,15 @@ def _joint_problem(values: np.ndarray, name: str) -> str | None:
     if not np.all(np.isfinite(values)):
         return f"{name} must be finite"
     return None
+
+
+def _as_jacobian(raw: Any) -> np.ndarray | HardwareFault:
+    """Franky's 6x7 (or column-major 42-vector) Jacobian as row-major 6x7."""
+    jacobian = np.asarray(raw, dtype=np.float64)
+    if jacobian.shape == (DOF, CARTESIAN_DOF):
+        jacobian = jacobian.T
+    elif jacobian.size == DOF * CARTESIAN_DOF:
+        jacobian = jacobian.reshape((CARTESIAN_DOF, DOF), order="F")
+    if jacobian.shape != (CARTESIAN_DOF, DOF) or not np.all(np.isfinite(jacobian)):
+        return HardwareFault(kind="command", message=f"franky returned an invalid Jacobian: shape {np.shape(raw)}")
+    return jacobian

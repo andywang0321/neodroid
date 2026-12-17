@@ -7,7 +7,7 @@ import unittest
 import numpy as np
 from artoo.droid import CONTROL_PERIOD_S, DOF, JOINT_LIMITS, JOINT_VEL_LIMITS, RESET_JOINTS
 from artoo.hardware.contract import ArmState, CollisionThresholds, ImpedanceGains
-from artoo.hardware.fake_arm import MAX_STEP, TICK_NS, TRACKING_GAIN, FakeArm
+from artoo.hardware.fake_arm import FAKE_JACOBIAN, MAX_STEP, TICK_NS, TRACKING_GAIN, FakeArm
 
 
 def _connected() -> FakeArm:
@@ -182,3 +182,27 @@ class TestImpedanceAndCollision(unittest.TestCase):
         bad = CollisionThresholds((40.0,) * 6, (40.0,) * 7, (40.0,) * 6, (40.0,) * 6)
         self.assertEqual(arm.set_collision_behavior(bad).kind, "command")
         self.assertIsNone(arm.collision_thresholds)
+
+
+class TestJacobian(unittest.TestCase):
+    def test_jacobian_is_the_constant_6x7_stand_in(self) -> None:
+        arm = _connected()
+        jacobian = arm.jacobian(RESET_JOINTS)
+        self.assertEqual(jacobian.shape, (6, 7))
+        np.testing.assert_array_equal(jacobian, FAKE_JACOBIAN)
+        np.testing.assert_array_equal(jacobian[:6, :6], np.eye(6))
+        np.testing.assert_array_equal(jacobian[:, 6], np.zeros(6))
+
+    def test_a_caller_cannot_corrupt_the_shared_jacobian(self) -> None:
+        arm = _connected()
+        first = arm.jacobian(RESET_JOINTS)
+        first[0, 0] = 99.0
+        np.testing.assert_array_equal(arm.jacobian(RESET_JOINTS), FAKE_JACOBIAN)
+
+    def test_jacobian_before_connect_is_a_connection_fault(self) -> None:
+        self.assertEqual(FakeArm().jacobian(RESET_JOINTS).kind, "connection")
+
+    def test_jacobian_rejects_a_bad_q(self) -> None:
+        arm = _connected()
+        for bad in (np.zeros(6), np.full(7, np.nan)):
+            self.assertEqual(arm.jacobian(bad).kind, "command")

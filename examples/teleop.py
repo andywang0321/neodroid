@@ -1,0 +1,299 @@
+"""SpaceMouse teleoperation and episode recording for the neodroid station.
+
+A SpaceMouse read at 15 Hz maps to the station's ``cartesian_velocity`` action
+(linear xyz, angular xyz, gripper); either mouse button toggles the gripper on
+the press edge and the keyboard starts, stops or redoes episodes. The pure
+logic lives in ``teleop_core.py``. Run ``--help``; see ``docs/teleop.md``.
+"""
+
+from __future__ import annotations
+
+import argparse
+import math
+import os
+import select
+import sys
+import termios
+import threading
+import tty
+from collections.abc import Callable, Sequence
+from typing import Any
+
+import teleop_core as core
+from threepio import Robot, ThreepioError
+
+POLL_INTERVAL_S = 0.005
+
+
+class UsageError(Exception):
+    """A setup or configuration problem the operator can fix (exit code 2)."""
+
+
+class KeyReader:
+    """Non-blocking single-key reads from a POSIX terminal (termios + select)."""
+
+    def __init__(self, stream: Any = None) -> None:
+        self._stream = sys.stdin if stream is None else stream
+        self._fd = int(self._stream.fileno())
+        self._saved: list[Any] | None = None
+
+    def __enter__(self) -> KeyReader:
+        if not self._stream.isatty():
+            raise UsageError("stdin is not a terminal; run teleop.py in an interactive terminal")
+        self._saved = termios.tcgetattr(self._fd)
+        tty.setcbreak(self._fd)
+        return self
+
+    def __exit__(self, *exc_info: object) -> None:
+        if self._saved is not None:
+            termios.tcsetattr(self._fd, termios.TCSADRAIN, self._saved)
+            self._saved = None
+
+    def read(self) -> str:
+        """Return every key currently waiting on stdin ('' when none)."""
+        keys: list[str] = []
+        while select.select([self._fd], [], [], 0.0)[0]:
+            chunk = os.read(self._fd, 64)
+            if not chunk:
+                break
+            keys.append(chunk.decode("utf-8", "ignore"))
+        return "".join(keys)
+
+
+class SpaceMouseReader:
+    """Polls a pyspacemouse device in a daemon thread; ``latest()`` is the newest sample."""
+
+    def __init__(self, device: Any, poll_interval_s: float = POLL_INTERVAL_S) -> None:
+        self._device = device
+        self._interval = poll_interval_s
+        self._lock = threading.Lock()
+        self._latest = core.DeviceState()
+        self._error: BaseException | None = None
+        self._stop = threading.Event()
+        self._thread = threading.Thread(target=self._poll, name="spacemouse-poll", daemon=True)
+
+    def start(self) -> SpaceMouseReader:
+        """Start the polling thread and return this reader."""
+        self._thread.start()
+        return self
+
+    @property
+    def error(self) -> BaseException | None:
+        """The exception that ended the polling thread, if any."""
+        with self._lock:
+            return self._error
+
+    def latest(self) -> core.DeviceState:
+        """The most recent snapshot (all-zero before the first sample)."""
+        with self._lock:
+            return self._latest
+
+    def close(self) -> None:
+        """Stop the polling thread and close the device; safe to call twice."""
+        self._stop.set()
+        if self._thread.is_alive():
+            self._thread.join(timeout=1.0)
+        close = getattr(self._device, "close", None)
+        if callable(close):
+            close()
+
+    def _poll(self) -> None:
+        while not self._stop.is_set():
+            try:
+                state = core.snapshot(self._device.read())
+            except Exception as exc:  # the device failed; the loop reports ``error``
+                with self._lock:
+                    self._error = exc
+                return
+            with self._lock:
+                self._latest = state
+            self._stop.wait(self._interval)
+
+
+def open_device(name: str | None = None, index: int | None = None) -> Any:
+    """Open a SpaceMouse; pyspacemouse is imported here so tests need no device."""
+    try:
+        import pyspacemouse
+    except ImportError as exc:
+        raise UsageError(
+            "pyspacemouse is not installed; run `uv pip install --python .venv/bin/python pyspacemouse`"
+        ) from exc
+    kwargs: dict[str, Any] = {}
+    if name is not None:
+        kwargs["device"] = name
+    if index is not None:
+        kwargs["device_index"] = index
+    try:
+        return pyspacemouse.open(**kwargs)
+    except (ImportError, OSError, RuntimeError, ValueError) as exc:
+        raise UsageError(f"could not open a SpaceMouse: {exc}") from exc
+
+
+def prepare(robot: Any, options: core.Options) -> str:
+    """Check the station supports teleop (and recording); return its cadence."""
+    modes = robot.manifest.action_modes
+    if core.ACTION_MODE not in modes:
+        raise UsageError(
+            f"the station does not advertise the {core.ACTION_MODE!r} action mode "
+            f"(advertised: {sorted(modes)}); teleop needs the hardware station with server-side IK"
+        )
+    if options.dataset is not None:
+        formats = list(robot.manifest.recording.formats)
+        if not formats:
+            raise UsageError("the station reports no recording capability (recording.formats is empty)")
+        if options.format not in formats:
+            raise UsageError(f"--format {options.format!r} is not available on the station; choose from {formats}")
+    return str(robot.spec().get("cadence", "clock"))
+
+
+def banner(options: core.Options, cadence: str) -> str:
+    """The startup banner: connection, recording target and keys."""
+    if options.dataset is None:
+        target = "teleop only (no --dataset: nothing is recorded)"
+    else:
+        target = f"recording dataset {options.dataset!r} format {options.format}, task {options.task!r}"
+    return "\n".join(
+        [
+            f"[connected] ws://{options.host}:{options.port}  rate {options.rate:g} Hz  cadence {cadence}",
+            target,
+            "keys: [space/enter] start/reset  [s] stop success  [f] stop failure  [r] redo  [q] quit",
+        ]
+    )
+
+
+def run_loop(
+    robot: Any,
+    device: Any,
+    options: core.Options,
+    *,
+    read_keys: Callable[[], str],
+    pacer: core.Pacer,
+    max_ticks: int | None = None,
+    out: Callable[[str], None] = print,
+) -> int:
+    """Run the operator loop until quit, Ctrl-C or a fatal error; return the exit code."""
+    controller = core.Operator(robot, options, say=out)
+    ticks = 0
+    try:
+        while max_ticks is None or ticks < max_ticks:
+            stop, code = _one_tick(controller, device, read_keys, out)
+            if stop:
+                return code
+            ticks += 1
+            pacer.wait()
+    except KeyboardInterrupt:
+        out("\n[exit] interrupted: discarding any in-progress episode")
+    except ThreepioError as exc:
+        out(f"[error] session failed: {exc}")
+        return 1
+    finally:
+        controller.close()
+    return 0
+
+
+def _one_tick(
+    controller: core.Operator,
+    device: Any,
+    read_keys: Callable[[], str],
+    out: Callable[[str], None],
+) -> tuple[bool, int]:
+    """Handle this tick's keys and one station step; return (stop, exit code)."""
+    for key in read_keys():
+        if controller.on_key(key):
+            out("[exit] quit requested")
+            return True, 0
+    error = getattr(device, "error", None)
+    if error is not None:
+        out(f"[error] SpaceMouse read failed: {error}")
+        return True, 1
+    controller.step_once(device.latest())
+    return False, 0
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    """Run the operator program; return the process exit code (0 = clean quit)."""
+    options = parse_args(argv)
+    robot: Robot | None = None
+    reader: SpaceMouseReader | None = None
+    try:
+        robot = Robot(host=options.host, port=options.port, rate=options.rate)
+        robot.wait_ready()
+        cadence = prepare(robot, options)
+        print(banner(options, cadence))
+        reader = SpaceMouseReader(open_device(options.device, options.device_index)).start()
+        with KeyReader() as keys:
+            pacer = core.Pacer(options.rate, client_paced=cadence == "client")
+            return run_loop(robot, reader, options, read_keys=keys.read, pacer=pacer)
+    except UsageError as exc:
+        print(f"teleop: {exc}", file=sys.stderr)
+        return 2
+    except ThreepioError as exc:
+        print(f"teleop: {exc}", file=sys.stderr)
+        return 1
+    except KeyboardInterrupt:
+        print("\nteleop: interrupted", file=sys.stderr)
+        return 0
+    finally:
+        if reader is not None:
+            reader.close()
+        if robot is not None:
+            robot.close()
+
+
+def _parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(
+        prog="teleop.py",
+        description="SpaceMouse teleoperation and episode recording for a neodroid station.",
+    )
+    parser.add_argument("--host", default="10.42.0.1", help="station host (default: 10.42.0.1)")
+    parser.add_argument("--port", type=int, default=9090, help="station port (default: 9090)")
+    parser.add_argument("--rate", type=float, default=15.0, help="control rate in Hz (default: 15.0)")
+    parser.add_argument("--dataset", default=None, help="record into this dataset; omit for teleop only")
+    parser.add_argument("--task", default=None, help="task string for recorded episodes (required with --dataset)")
+    parser.add_argument("--format", default=core.DEFAULT_FORMAT, help=f"format (default: {core.DEFAULT_FORMAT})")
+    parser.add_argument("--device", default=None, help="pyspacemouse device name (default: first connected)")
+    parser.add_argument("--device-index", type=int, default=None, help="index among identical SpaceMice")
+    parser.add_argument("--deadband", type=float, default=0.05, help="per-axis deadband in [0, 1) (default: 0.05)")
+    parser.add_argument("--invert", default="", help="comma list of axes to flip: x,y,z,rx,ry,rz")
+    parser.add_argument("--no-gripper-toggle", action="store_true", help="mouse buttons do not toggle the gripper")
+    return parser
+
+
+def parse_args(argv: Sequence[str] | None = None) -> core.Options:
+    """Parse the command line into ``Options`` (argparse exits with status 2 on bad input)."""
+    parser = _parser()
+    return _validated(parser, parser.parse_args(argv))
+
+
+def _validated(parser: argparse.ArgumentParser, args: argparse.Namespace) -> core.Options:
+    if not math.isfinite(args.rate) or args.rate <= 0.0:
+        parser.error("--rate must be a positive number")
+    if not math.isfinite(args.deadband) or not 0.0 <= args.deadband < 1.0:
+        parser.error("--deadband must be in [0, 1)")
+    if (args.dataset is None) != (args.task is None):
+        parser.error("--dataset and --task must be given together")
+    if args.dataset is not None and not (args.dataset and args.task):
+        parser.error("--dataset and --task must be non-empty")
+    if args.device_index is not None and args.device_index < 0:
+        parser.error("--device-index must be >= 0")
+    try:
+        invert = core.parse_invert(args.invert)
+    except ValueError as exc:
+        parser.error(str(exc))
+    return core.Options(
+        host=args.host,
+        port=args.port,
+        rate=args.rate,
+        dataset=args.dataset,
+        task=args.task,
+        format=args.format,
+        device=args.device,
+        device_index=args.device_index,
+        deadband=args.deadband,
+        invert=invert,
+        gripper_toggle=not args.no_gripper_toggle,
+    )
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

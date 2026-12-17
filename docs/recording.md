@@ -10,10 +10,9 @@ state and the applied actions, and writes the dataset.
 ```python
 from threepio import Robot
 
-with Robot(host="bb8", port=50051, rate=15.0) as robot:
-    robot.reset()  # after this a recording can start
+with Robot(host="bb8", port=9090, rate=15.0) as robot:
+    obs = robot.reset()  # after this a recording can start
     robot.start_recording("pick-block", task="pick up the block", format="v3.0")
-    obs = robot.reset()
     for _ in range(150):
         obs = robot.step(action, action_mode="joint_velocity")  # or cartesian_velocity
     info = robot.stop_recording(success=True)  # {"dataset": ..., "episode_index": ..., "frames": 150, ...}
@@ -28,8 +27,8 @@ with Robot(host="bb8", port=50051, rate=15.0) as robot:
 - A `reset` / fault / `action_timeout` / disconnect while recording finalises
   the episode as aborted (`success = 0.0`).
 - `with robot.recording(dataset, task, format=...) as rec:` is the same thing
-  as a context manager: on exit it stops (success=False) unless you already
-  called `rec.stop(success=...)` or `rec.discard()`.
+  as a context manager: leaving the block discards an episode that was not
+  stopped; call `rec.stop(success=...)` to commit it (or `rec.discard()`).
 - `robot.spec()["recording"]` is `{"active", "dataset", "format"}`.
 
 Episodes are `(observation, action)` pairs at the control rate (15 Hz):

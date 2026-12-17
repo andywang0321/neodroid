@@ -57,6 +57,8 @@ PY
 | [`docs/contract.md`](docs/contract.md) | the wire contract: transport, messages, manifest, errors |
 | [`docs/lifecycle.md`](docs/lifecycle.md) | the always-on station: states, configuration, expected timings |
 | [`docs/hardware-deploy.md`](docs/hardware-deploy.md) | `bb8` installation, preflight, run, troubleshooting |
+| [`docs/recording.md`](docs/recording.md) | datasets: recording API, formats, what is recorded, the dataset service |
+| [`docs/teleop.md`](docs/teleop.md) | the SpaceMouse teleop helper and its keys |
 | [`docs/packaging.md`](docs/packaging.md) | distributions, versioning, release checklist |
 | [`../design/`](../design/) | current design notes (M5) |
 

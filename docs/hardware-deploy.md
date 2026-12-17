@@ -168,8 +168,8 @@ connect_timeout_s = 60.0
 # park_joints = [0.0, -0.628, 0.0, -2.513, 0.0, 1.885, 0.0]   # default: DROID reset pose
 
 [cameras]
-"observation/wrist_image_left" = { backend = "zed", serial = 14452055, width = 320, height = 180 }
-"observation/exterior_image_1_left" = { backend = "zed", serial = 23474280, width = 320, height = 180 }
+"observation/wrist_image_left" = { backend = "zed", serial = 14452055, width = 320, height = 180, record_width = 1280, record_height = 720 }
+"observation/exterior_image_1_left" = { backend = "zed", serial = 23474280, width = 320, height = 180, record_width = 1280, record_height = 720 }
 
 [gripper]
 backend = "robotiq"          # "null" on a dev machine without a gripper
@@ -177,13 +177,21 @@ device_id = 9                # Robotiq Modbus device id
 com_port = "/dev/robotiq"    # omit to let the library auto-detect
 speed = 150                  # 0..255, higher = faster
 force = 100                  # 0..255, higher = grip harder
+
+[datasets]
+root = "~/neodroid-datasets"  # where recorded datasets live
+host = "0.0.0.0"              # dataset HTTP service bind address
+port = 9091                   # 0 disables the service
+min_free_gb = 10.0            # refuse record_start below this free space
+abort_free_gb = 2.0           # abort a recording if free space drops below this
 ```
 
 `backend = "fake"` for the arm, `"fake"` cameras and the `"null"` gripper make
 the station run without hardware (see `examples/artoo.fake.toml`). The camera
 keys are policy keys; the manifest is built from this table. Unknown keys are
-rejected with a clear message. The `[lifecycle]` table is optional (defaults
-above).
+rejected with a clear message. The `[lifecycle]` and `[datasets]` tables are
+optional (defaults above); `record_width`/`record_height` default to
+1280×720.
 
 ## 5. Preflight on the real arm
 

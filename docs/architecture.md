@@ -68,14 +68,20 @@ that evidence is in the archive.
 
 ## Action semantics
 
-The canonical action is a flat float32 vector of 8 values: 7 normalized joint
-velocities + 1 gripper position. The client sends it with `step`; `null` means
-"hold the previous target".
+An action is a flat float32 vector in one of the station's **action modes**
+(declared in the manifest as `action_modes`). The mode is chosen per step:
+`step(action, action_mode=...)`; it defaults to `joint_velocity`. The last
+component of every mode is the gripper position. `null` means "hold the
+previous target". A session may mix modes from step to step.
+
+### `joint_velocity` (default) — DROID's action space
+
+The canonical action is 8 values: 7 normalized joint velocities + gripper.
 
 1. The station reads the measured joints `q` at apply time (not from the
    observation the policy saw).
-2. `v = v / max(max|v|, 1)`: DROID's global normalization. A clip where
-   `max|v| > 1` is applied and counted in `spec.action_normalizations`.
+2. `v = v / max(max|v|, 1)`: DROID's global normalization. A vector that is
+   scaled down is counted in `spec.action_normalizations`.
 3. `q_d = q + 0.2 · v` — an absolute joint target, held until the next action.
 4. If `q_d` is not at least 0.01 rad inside the DROID joint limits, the action
    is rejected as `invalid_action`; it is not clipped.
@@ -87,6 +93,23 @@ velocities + 1 gripper position. The client sends it with `step`; `null` means
 
 The target and the measured joint state are both in the observation:
 `observation/joint_position` and `observation/joint_target`.
+
+### `cartesian_velocity` — SpaceMouse teleoperation
+
+7 values: `[linear_velocity xyz, angular_velocity xyz, gripper]` about the
+flange origin, expressed in the robot base frame. The station normalizes the
+linear and angular triples separately (L2 norm when > 1), scales them to
+DROID's per-tick deltas (`0.075 m`, `0.15 rad`), and solves a constrained
+least-squares IK for a joint delta `dq` (7): `J(q) dq ≈ delta`, `|dq_i| ≤ 0.2`,
+joint limits with a 0.3 rad margin, nullspace gain 0.025 toward joint zero,
+regularization 1e-2. `J` is the base-frame zero Jacobian at the flange, from
+`franky`'s robot model. The resulting target is `q + dq`, applied through the
+same impedance motion as a policy action.
+
+`dq / 0.2` is the canonical joint-velocity action for that step: the recorder
+stores that 8-vector even when the operator drove the arm in Cartesian space.
+If the IK has no valid solution the station holds the previous target and
+reports an `ik_failure` warning; the session continues.
 
 ## Observations and images
 
@@ -158,6 +181,47 @@ reset and release.
   `artoo`; targets are guarded by joint limits and the arm's own reflexes.
 - SIGINT/SIGTERM exits 0 from any state and releases the hardware once.
 
+## Recording
+
+The station records opt-in episodes into **LeRobot datasets** (v2.1 or
+v3.0), written by our own pyarrow + PyAV code. The client calls
+`robot.start_recording(dataset, task, format=...)` after a `reset`; each
+recorded `step` contributes a frame `(observation, action)`; `robot.stop_recording(success)`
+commits the episode; `robot.discard_recording()` drops it (the redo path).
+A fault, timeout or disconnect finalises the episode as aborted
+(`success = 0`). The wire messages are `record_start` / `record_stop` /
+`record_discard`, answered by `record_started` / `record_stopped` /
+`record_discarded` or a non-fatal `recording_error`.
+
+Frames carry the **720p** originals of both cameras (1280×720, H.264), the
+measured joint position/velocity and gripper, the canonical joint-velocity
+`actions` (8), the outcome label, and the usual LeRobot columns at 15 fps.
+Feature names follow openpi's DROID converter: `exterior_image_1_left`,
+`wrist_image_left`, `joint_position`, `joint_velocity`, `gripper_position`,
+`actions`, `success`. A sidecar under `meta/neodroid/` keeps provenance and
+per-frame diagnostics: capture/apply timestamps, `joint_target`, warnings,
+the incoming `action_mode` and raw action, IK diagnostics. The old draft's
+"second exterior camera" is not recorded: the openpi DROID config is patched
+to this station's two cameras.
+
+Datasets live under `[datasets] root` on `bb8`. A small HTTP service on
+`[datasets] port` (default 9091) lists, archives (tar.gz) and deletes them;
+`threepio` has `datasets()`, `download_dataset()`, `delete_dataset()`. The
+formats are explained in [`recording.md`](recording.md) and the operators'
+knobs in [`hardware-deploy.md`](hardware-deploy.md).
+
+## Teleoperation
+
+`examples/teleop.py` is the operator program: a SpaceMouse read at 15 Hz maps
+to the `cartesian_velocity` vector (either button toggles the gripper), the
+loop sends it through `threepio.Robot`, and the keyboard controls the
+recording (start = reset + `record_start`; stop with success; stop with
+failure; redo = discard + restart; quit). Safety is the joint limits, the
+arm's own reflexes and the hardware e-stop; there is no deadman and no
+workspace box. Client-paced cadence (`[server] cadence = "client"`) lets the
+operator loop own the period. The helper and its keys are documented in
+[`teleop.md`](teleop.md).
+
 ## Hardware
 
 | item | value |
@@ -176,9 +240,5 @@ the `artoo.toml` schema is the config section there, and the wire is
 
 ## Not implemented yet
 
-Dataset recording and the dataset service, and SpaceMouse teleoperation with
-server-side IK, are the next milestone (M5). Their seams — a pluggable action
-mode selected at handshake, the canonical 8-vector recorded for every step —
-are in [`../design/02-action-modes.md`](../../design/02-action-modes.md) and
-[`../design/03-m5-scope.md`](../../design/03-m5-scope.md). Packaging/deployment
-automation, multi-client sessions and observers are later work.
+Packaging/deployment automation (systemd, install script), multi-client
+sessions and observers, depth, and a workspace box are later work.

@@ -242,8 +242,10 @@ class TestZedCameraFaults(_ZedTestCase):
 
     def test_missing_sdk_is_a_camera_fault(self) -> None:
         with mock.patch.dict(sys.modules):
-            sys.modules.pop("pyzed", None)
-            sys.modules.pop("pyzed.sl", None)
+            # None in sys.modules makes ``import pyzed.sl`` raise ImportError even
+            # where the real ZED SDK is installed (e.g. on bb8).
+            sys.modules["pyzed"] = None
+            sys.modules["pyzed.sl"] = None
             fault = ZedCamera(serial=0, width=2, height=2).open()
         self.assertIsInstance(fault, HardwareFault)
         self.assertEqual(fault.kind, "camera")

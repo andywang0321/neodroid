@@ -60,7 +60,19 @@ hand. `NEODROID_UV_SYNC_ARGS=--inexact` makes `check.sh` do the same thing.
 
 ## 1. Start the station, confirm the services
 
-### S
+### S — one-time Jacobian convention check (no motion; station stopped)
+
+```bash
+cd ~/neodroid
+.venv/bin/python scripts/teleop_check.py --ip 172.16.0.2
+```
+
+It reads the joint state and compares franky's `zero_jacobian` with a
+finite-difference `pose` Jacobian; prints one JSON object and exits 0 only
+when the `[linear; angular]` convention agrees. If it fails, stop here — the
+teleop IK would push the wrong way. It never commands the arm.
+
+### S — start the station
 
 ```bash
 cd ~/neodroid

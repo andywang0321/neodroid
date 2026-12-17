@@ -143,6 +143,15 @@ class TestTuningPage(unittest.TestCase):
         self.assertIn("error", body)
         self.assertEqual(self.box.get(), teleop_tuning.Tuning())
 
+    def test_page_has_the_apply_flow_and_matching_ids(self) -> None:
+        status, body = _get(self.base + "/")
+        self.assertEqual(status, 200)
+        text = body.decode()
+        for element_id in ("deadbandv", "linear_gainv", "angular_gainv", "apply", "map", "raw"):
+            self.assertIn(f'id="{element_id}"', text)
+        self.assertIn("Apply changes", text)
+        self.assertIn("onclick", text)
+
     def test_unknown_paths_are_404(self) -> None:
         self.assertEqual(_get(self.base + "/nope")[0], 404)
         self.assertEqual(_post(self.base + "/nope", {})[0], 404)

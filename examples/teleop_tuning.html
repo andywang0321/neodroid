@@ -15,12 +15,15 @@
   .bar i { position: absolute; top: 0; bottom: 0; left: 50%; background: #4caf50; }
   label { display: block; margin: 8px 0; }
   input[type=range] { width: 70%; }
+  button { background: #2b6cb0; color: #fff; border: 0; padding: 8px 14px; cursor: pointer; margin-right: 6px; }
+  button.secondary { background: #444; }
   #status { color: #9cf; }
 </style>
 </head>
 <body>
 <h1>SpaceMouse &rarr; Cartesian action</h1>
-<p>Changes take effect on the next tick. This page only edits the client-side mapping; it never talks to the station.</p>
+<p>Edit the mapping, then press <b>Apply</b>: the whole tuning is sent at once and takes effect on the
+next tick. This page only edits the client-side mapping; start/stop/record stay on the keyboard.</p>
 <h3>Device axes (live)</h3>
 <div id="raw"></div>
 <h3>Action mapping</h3>
@@ -29,15 +32,17 @@
 <tbody id="map"></tbody>
 </table>
 <label>deadband <input id="deadband" type="range" min="0" max="0.5" step="0.01"><output id="deadbandv"></output></label>
-<label>linear gain <input id="linear_gain" type="range" min="0.05" max="1" step="0.05"><output id="lineargv"></output></label>
-<label>angular gain <input id="angular_gain" type="range" min="0.05" max="1" step="0.05"><output id="angularv"></output></label>
+<label>linear gain <input id="linear_gain" type="range" min="0.05" max="1" step="0.05"><output id="linear_gainv"></output></label>
+<label>angular gain <input id="angular_gain" type="range" min="0.05" max="1" step="0.05"><output id="angular_gainv"></output></label>
+<p><button id="apply">Apply changes</button><button id="reset" class="secondary">Reset form</button></p>
 <p id="status"></p>
 <script>
 const ACT = ["x", "y", "z", "rx", "ry", "rz"];
 const DEV = ["x", "y", "z", "roll", "pitch", "yaw"];
-let tuning = null, built = false;
+let applied = null, built = false;
 const $ = (id) => document.getElementById(id);
-function build() {
+function mark() { $("status").textContent = "pending changes - press Apply"; }
+function build(t) {
   const rows = $("map");
   rows.innerHTML = "";
   ACT.forEach((name, i) => {
@@ -45,29 +50,36 @@ function build() {
     const td0 = document.createElement("td"); td0.textContent = name; tr.appendChild(td0);
     const src = document.createElement("select"); src.id = "src" + i;
     DEV.forEach((dev, j) => { const o = document.createElement("option"); o.value = j; o.textContent = dev; src.appendChild(o); });
-    src.value = String(tuning.sources[i]); src.onchange = push;
+    src.value = String(t.sources[i]); src.onchange = mark;
     const td1 = document.createElement("td"); td1.appendChild(src); tr.appendChild(td1);
     const sgn = document.createElement("select"); sgn.id = "sgn" + i;
-    [["1", "+"], ["-1", "-"]].forEach(([v, t]) => { const o = document.createElement("option"); o.value = v; o.textContent = t; sgn.appendChild(o); });
-    sgn.value = String(tuning.signs[i]); sgn.onchange = push;
+    [["1", "+"], ["-1", "-"]].forEach(([v, text]) => { const o = document.createElement("option"); o.value = v; o.textContent = text; sgn.appendChild(o); });
+    sgn.value = String(t.signs[i]); sgn.onchange = mark;
     const td2 = document.createElement("td"); td2.appendChild(sgn); tr.appendChild(td2);
     rows.appendChild(tr);
   });
   ["deadband", "linear_gain", "angular_gain"].forEach((id) => {
-    $(id).value = tuning[id];
-    $(id + "v").textContent = tuning[id];
-    $(id).oninput = () => { $(id + "v").textContent = $(id).value; };
-    $(id).onchange = push;
+    $(id).value = t[id];
+    $(id + "v").textContent = t[id];
+    $(id).oninput = () => { $(id + "v").textContent = $(id).value; mark(); };
   });
+  applied = t;
 }
-function push() {
+function form() {
   const t = {sources: [], signs: [], deadband: Number($("deadband").value),
              linear_gain: Number($("linear_gain").value), angular_gain: Number($("angular_gain").value)};
   ACT.forEach((_, i) => { t.sources.push(Number($("src" + i).value)); t.signs.push(Number($("sgn" + i).value)); });
-  fetch("/api/tuning", {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(t)})
+  return t;
+}
+function apply() {
+  fetch("/api/tuning", {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(form())})
     .then((r) => r.json())
     .then((j) => { if (j.error) { $("status").textContent = "error: " + j.error; }
-                   else { tuning = j.tuning; $("status").textContent = "applied"; } });
+                   else { applied = j.tuning; $("status").textContent = "applied"; } })
+    .catch((e) => { $("status").textContent = "apply failed: " + e; });
+}
+function resetForm() {
+  if (applied) { build(applied); $("status").textContent = "form reset to the applied tuning"; }
 }
 function renderRaw(raw) {
   $("raw").innerHTML = "";
@@ -89,10 +101,12 @@ function renderRaw(raw) {
 async function poll() {
   try {
     const s = await (await fetch("/api/state")).json();
-    if (!built) { tuning = s.tuning; build(); built = true; }
+    if (!built) { build(s.tuning); built = true; $("status").textContent = "applied"; }
     renderRaw(s.raw);
   } catch (e) {}
 }
+$("apply").onclick = apply;
+$("reset").onclick = resetForm;
 poll();
 setInterval(poll, 200);
 </script>

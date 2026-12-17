@@ -243,13 +243,18 @@ dependencies, no station commands):
   the command within the station's step: the station clamps a triple's norm
   at 1, so values below 1 are slower, 1 is the manifest maximum (`0.075 m`
   linear / `0.15 rad` angular per tick);
-- every change applies on the next tick — no restart, no reset.
+- edits are a local draft: the whole tuning is sent in one `POST /api/tuning`
+  when you press **Apply changes**, and takes effect on the next tick (no
+  restart, no reset). `Reset form` drops the draft and shows the last applied
+  tuning. The page polls `/api/state` only for the live axis bars and never
+  overwrites the form, so a poll can never revert an edit.
 
 Only this client's mapping changes: start/stop/record stay on the keyboard and
 the page never talks to the station. `--tuning PATH` loads a JSON profile at
-startup and saves each change (for example
+startup and saves each applied tuning (for example
 `--tune-port 8765 --tuning ~/.config/neodroid/teleop.json`). Without
-`--tuning` the tuning lives for the run only.
+`--tuning` the tuning lives for the run only. Responses carry
+`Cache-Control: no-store`; reload the page after updating the helper.
 
 ```bash
 .venv/bin/python examples/teleop.py --host 10.42.0.1 --port 9090 \

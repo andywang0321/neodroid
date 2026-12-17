@@ -537,14 +537,14 @@ control WebSocket.
 ### `neodroid_protocol.types`
 
 ```python
-API_VERSION: str            # "2.0"
-PROTOCOL_MAJOR: int         # 2
-FRAME_MAGIC: int            # 0x4E
-FRAME_VERSION: int          # 1
-ENCODING_RGB8: int          # 0
-DEFAULT_PORT: int           # 9090
+API_VERSION: str  # "2.0"
+PROTOCOL_MAJOR: int  # 2
+FRAME_MAGIC: int  # 0x4E
+FRAME_VERSION: int  # 1
+ENCODING_RGB8: int  # 0
+DEFAULT_PORT: int  # 9090
 DEFAULT_DATASETS_PORT: int  # 9091
-RECORDING_FORMATS: tuple    # ("v2.1", "v3.0")
+RECORDING_FORMATS: tuple  # ("v2.1", "v3.0")
 
 
 @dataclass(frozen=True)
@@ -558,8 +558,8 @@ class ActionModeSpec:
     shape: tuple[int, ...]
     dtype: str
     names: tuple[str, ...]
-    frame: str             # "joint" | "base"
-    normalization: str     # "max_abs" | "l2"
+    frame: str  # "joint" | "base"
+    normalization: str  # "max_abs" | "l2"
     scales: tuple[float, ...]
 
 

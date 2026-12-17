@@ -11,12 +11,12 @@ state and the applied actions, and writes the dataset.
 from threepio import Robot
 
 with Robot(host="bb8", port=50051, rate=15.0) as robot:
-    robot.reset()                                   # after this a recording can start
+    robot.reset()  # after this a recording can start
     robot.start_recording("pick-block", task="pick up the block", format="v3.0")
     obs = robot.reset()
     for _ in range(150):
-        obs = robot.step(action, action_mode="joint_velocity")   # or cartesian_velocity
-    info = robot.stop_recording(success=True)       # {"dataset": ..., "episode_index": ..., "frames": 150, ...}
+        obs = robot.step(action, action_mode="joint_velocity")  # or cartesian_velocity
+    info = robot.stop_recording(success=True)  # {"dataset": ..., "episode_index": ..., "frames": 150, ...}
 ```
 
 - `start_recording(dataset, task, format)` must come after a `reset`.
@@ -131,9 +131,9 @@ dataset directories; dataset bytes never cross the control WebSocket.
 From the client:
 
 ```python
-robot.datasets()                              # list of dicts
-robot.download_dataset("pick-block", "pick-block.tar.gz")   # writes the archive
-robot.delete_dataset("pick-block")            # removes it from the station
+robot.datasets()  # list of dicts
+robot.download_dataset("pick-block", "pick-block.tar.gz")  # writes the archive
+robot.delete_dataset("pick-block")  # removes it from the station
 ```
 
 `download_dataset(name, dest)` writes the tar.gz to `dest`; extract it where
